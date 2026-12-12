@@ -12,7 +12,10 @@ import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.absoluteOffset
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.wrapContentSize
+import androidx.compose.ui.AbsoluteAlignment
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -293,7 +296,7 @@ fun Modifier.animatePlacement(): Modifier = composed {
     var target by remember { mutableStateOf(IntOffset.Zero) }
     var anim by remember { mutableStateOf<Animatable<IntOffset, AnimationVector2D>?>(null) }
     this.onPlaced { target = it.positionInParent().round() }
-        .offset {
+        .absoluteOffset {
             val a = anim ?: Animatable(target, IntOffset.VectorConverter).also { anim = it }
             if (a.targetValue != target) scope.launch { a.animateTo(target, spring(stiffness = Spring.StiffnessMediumLow)) }
             a.value - target
@@ -338,7 +341,9 @@ fun DragOverlay() {
         }
     }
     val size = 58.dp
-    Box(Modifier.offset { (Drag.pos - Offset(size.toPx() / 2, size.toPx() * 0.7f)).round() }
+    // absolute coordinates: the screen is RTL, and a normal offset would mirror the x axis
+    Box(Modifier.fillMaxSize().wrapContentSize(AbsoluteAlignment.TopLeft, unbounded = true)
+        .absoluteOffset { (Drag.pos - Offset(size.toPx() / 2, size.toPx() / 2)).round() }
         .graphicsLayer { scaleX = 1.12f; scaleY = 1.12f; alpha = if (Drag.overRemove) 0.5f else 1f }
         .shadow(12.dp, RoundedCornerShape(18.dp))) {
         AppIcon(k, size = size, label = false, interactive = false)
