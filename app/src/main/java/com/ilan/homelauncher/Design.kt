@@ -120,6 +120,10 @@ fun DesignScreen() {
             Text("צבע השעון", color = Color.White, fontSize = 14.sp, modifier = Modifier.padding(top = 6.dp))
             Chips(listOf("לבן", "שקוף ועדין (מתמזג ברקע)", "בצבע ההדגשה"), Look.clockColor) { ch { Look.clockColor = it } }
 
+            SectionTitle("פס הניווט התחתון")
+            val actN = androidx.compose.ui.platform.LocalContext.current as? MainActivity
+            Chips(listOf("לבן על הטפט", "פס לבן", "פס שחור"), Look.navBar) { ch { Look.navBar = it }; actN?.applyBars() }
+
             SectionTitle("מספרים על הסמלים")
             Chips(listOf("בלי", "נקודה", "מספר"), Look.badges) { ch { Look.badges = it } }
             val ctx = androidx.compose.ui.platform.LocalContext.current

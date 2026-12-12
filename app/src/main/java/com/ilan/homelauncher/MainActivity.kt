@@ -45,11 +45,26 @@ object Ui {
 }
 
 class MainActivity : ComponentActivity() {
+    /** The navigation bar at the bottom: white buttons on the wallpaper, dark buttons on a white bar, or a black bar */
+    fun applyBars() {
+        val clear = android.graphics.Color.TRANSPARENT
+        val nav = when (Look.navBar) {
+            1 -> androidx.activity.SystemBarStyle.light(android.graphics.Color.WHITE, android.graphics.Color.WHITE)
+            2 -> androidx.activity.SystemBarStyle.dark(android.graphics.Color.BLACK)
+            else -> androidx.activity.SystemBarStyle.dark(clear)
+        }
+        enableEdgeToEdge(statusBarStyle = androidx.activity.SystemBarStyle.dark(clear), navigationBarStyle = nav)
+        if (android.os.Build.VERSION.SDK_INT >= 29) {
+            window.isNavigationBarContrastEnforced = false
+            window.isStatusBarContrastEnforced = false
+        }
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        enableEdgeToEdge()
         Store.init(this)
         Look.init(this)
+        applyBars()
         Widgets.init(this)
         Apps.load(this)
         Usage.init(this)

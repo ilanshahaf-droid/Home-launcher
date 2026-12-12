@@ -98,6 +98,7 @@ object Look {
     var clockStyle by mutableStateOf(0)        // 0 light, 1 bold serif italic (Samsung-like), 2 bold round
     var folderLook by mutableStateOf(2)        // 0 colored, 1 grey like Samsung, 2 clean glass
     var folderGrid by mutableStateOf(4)
+    var navBar by mutableStateOf(0)            // bottom navigation bar: 0 white on the wallpaper, 1 white bar, 2 black bar
     var folderBorder by mutableStateOf(1)      // 0 none, 1 thin, 2 bold
     var folderAlpha by mutableStateOf(-1f)     // -1 = as the style says
     var folderTint by mutableStateOf(0L)       // 0 = as the style says
@@ -124,7 +125,7 @@ object Look {
         .put("showSearch", showSearch).put("showDock", showDock).put("showDots", showDots).put("showBadges", showBadges)
         .put("haptics", haptics).put("swipeNotif", swipeNotif).put("lockLayout", lockLayout).put("autoAdd", autoAdd).put("folderCols", folderCols)
         .put("badges", badges).put("singleMode", singleMode).put("fixedTop", fixedTop).put("clockStyle", clockStyle)
-        .put("folderLook", folderLook).put("folderGrid", folderGrid)
+        .put("folderLook", folderLook).put("folderGrid", folderGrid).put("navBar", navBar)
         .put("folderBorder", folderBorder).put("folderAlpha", folderAlpha.toDouble()).put("folderTint", folderTint)
         .put("folderShape", folderShape).put("folderPaged", folderPaged)
         .put("timeBg", timeBg).put("accentAuto", accentAuto).put("clockColor", clockColor).put("autoFit", autoFit)
@@ -157,6 +158,7 @@ object Look {
         autoAdd = j.optBoolean("autoAdd", false); folderCols = j.optInt("folderCols", 4).coerceIn(3, 5)
         badges = j.optInt("badges", 2).coerceIn(0, 2); singleMode = j.optBoolean("singleMode", false)
         fixedTop = j.optBoolean("fixedTop", true); clockStyle = j.optInt("clockStyle", 0).coerceIn(0, 2)
+        navBar = j.optInt("navBar", 0).coerceIn(0, 2)
         folderLook = j.optInt("folderLook", 2).coerceIn(0, 2); folderGrid = if (j.optInt("folderGrid", 4) == 9) 9 else 4
         folderBorder = j.optInt("folderBorder", if (folderLook == 2) 1 else 0).coerceIn(0, 2)
         folderAlpha = j.optDouble("folderAlpha", -1.0).toFloat(); folderTint = j.optLong("folderTint", 0L)

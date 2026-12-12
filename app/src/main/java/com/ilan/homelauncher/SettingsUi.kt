@@ -158,6 +158,14 @@ fun SettingsScreen() {
                             }
                         }
                     }
+                    Text("פס הניווט התחתון", color = Color.White, fontSize = 15.sp)
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        listOf("לבן על הטפט", "פס לבן", "פס שחור").forEachIndexed { v, l ->
+                            Pill(l, Modifier.weight(1f), bg = if (Look.navBar == v) Accent else Color(0x33FFFFFF)) {
+                                Look.navBar = v; Look.save(); (c as? MainActivity)?.applyBars()
+                            }
+                        }
+                    }
                     Text("אפליקציות בשורה", color = Color.White, fontSize = 15.sp)
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         for (n in 3..5) Pill("$n", Modifier.weight(1f), bg = if (Store.cols == n) Accent else Color(0x33FFFFFF)) {
