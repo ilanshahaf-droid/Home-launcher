@@ -87,7 +87,7 @@ private fun ClockWidget(h: Int) {
             style = if (Look.clockColor == 1) style.copy(shadow = androidx.compose.ui.graphics.Shadow(Color(0x55000000), blurRadius = 24f)) else style, maxLines = 1)
         Text(SimpleDateFormat("EEEE, d MMMM", heb).format(Date(now)), color = Color(0xDDFFFFFF), fontSize = (big * 0.3f).coerceIn(14f, 30f).sp,
             style = LocalTextStyle.current.copy(shadow = textShadow, letterSpacing = 2.sp))
-        ContextLine(now)
+        if (Look.clockContext) ContextLine(now)
     }
 }
 

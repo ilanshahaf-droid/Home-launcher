@@ -113,6 +113,7 @@ fun DesignScreen() {
                 color = Soft, fontSize = 12.sp)
             Text("סגנון השעון הגדול", color = Color.White, fontSize = 14.sp, modifier = Modifier.padding(top = 6.dp))
             Chips(listOf("דק", "נטוי ומודגש (כמו בסמסונג)", "עבה"), Look.clockStyle) { ch { Look.clockStyle = it } }
+            Toggle("שורת בית/עבודה ופגישה הבאה מתחת לשעון", Look.clockContext) { ch { Look.clockContext = it } }
             Text("צבע השעון", color = Color.White, fontSize = 14.sp, modifier = Modifier.padding(top = 6.dp))
             Chips(listOf("לבן", "שקוף ועדין (מתמזג ברקע)", "בצבע ההדגשה"), Look.clockColor) { ch { Look.clockColor = it } }
 
