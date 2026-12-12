@@ -39,6 +39,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -65,7 +67,9 @@ object MenuState { var ctx: MenuCtx? = null }
 @Composable
 fun Root(act: MainActivity) {
     MaterialTheme(colorScheme = darkColorScheme(primary = Accent, secondary = Work)) {
-        Box(Modifier.fillMaxSize()) {
+        val haptic = LocalHapticFeedback.current
+        Drag.haptic = haptic
+        Box(Modifier.fillMaxSize().pointerInput(Unit) { dragGestures() }) {
             AnimatedContent(targetState = Ui.screen, label = "screen", transitionSpec = {
                 if (targetState == Screen.DRAWER) (slideInVertically { it / 6 } + fadeIn()) togetherWith fadeOut()
                 else fadeIn() togetherWith fadeOut()
@@ -77,6 +81,7 @@ fun Root(act: MainActivity) {
                     Screen.PICK_WIDGET -> WidgetPicker(act)
                 }
             }
+            DragOverlay()
             if (Ui.menuFor != null) AppMenu()
         }
     }
@@ -98,9 +103,9 @@ fun AppIcon(key: String, size: Dp = 54.dp, label: Boolean = true, from: PickTarg
     val c = LocalContext.current
     val t = Apps.tile(key) ?: return
     val hasUpdate = t.pkg != null && Updates.available.containsKey(t.pkg)
+    // long-press / drag is handled by the global drag layer (Drag.kt); here only the tap
     val click = if (!interactive) Modifier else Modifier.combinedClickable(
-        onClick = { if (onClick != null) onClick() else Apps.open(c, key) },
-        onLongClick = { MenuState.ctx = MenuCtx(key, from); Ui.menuFor = key })
+        onClick = { if (onClick != null) onClick() else Apps.open(c, key) })
     Column(modifier
         .clip(RoundedCornerShape(14.dp))
         .then(click)

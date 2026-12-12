@@ -14,6 +14,10 @@ import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.key
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.runtime.mutableStateOf
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -120,9 +124,23 @@ fun HomeScreen(act: MainActivity) {
         key(mode) {
             val count = Store.pagesOf(mode).size
             val ps = rememberPagerState(pageCount = { Store.pagesOf(mode).size })
+            Drag.pager = ps
             LaunchedEffect(Ui.homePressed) { if (Ui.homePressed > 0) ps.animateScrollToPage(0) }
-            HorizontalPager(ps, Modifier.weight(1f).fillMaxWidth(), beyondViewportPageCount = 1) { i -> PageContent(act, mode, i) }
-            if (count > 1 || Ui.edit) Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), horizontalArrangement = Arrangement.Center) {
+            // holding a dragged icon at the screen edge flips to the next / previous page
+            val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
+            LaunchedEffect(Drag.edge) {
+                if (Drag.edge != 0) {
+                    delay(450)
+                    while (Drag.edge != 0 && Drag.key != null) {
+                        val t = Drag.edgeTarget(rtl) ?: break
+                        ps.animateScrollToPage(t)
+                        delay(750)
+                    }
+                }
+            }
+            HorizontalPager(ps, Modifier.weight(1f).fillMaxWidth().onGloballyPositioned { Drag.pagerRect = it.boundsInRoot() },
+                beyondViewportPageCount = 1) { i -> PageContent(act, mode, i) }
+            if (count > 1 || Ui.edit || Drag.active) Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), horizontalArrangement = Arrangement.Center) {
                 repeat(count) { i ->
                     Box(Modifier.padding(horizontal = 3.dp).size(if (i == ps.currentPage) 9.dp else 7.dp).clip(CircleShape)
                         .background(if (i == ps.currentPage) Color.White else Color(0x80FFFFFF)))
@@ -156,10 +174,9 @@ private fun PageContent(act: MainActivity, mode: Mode, i: Int) {
         }
     }
     Column(Modifier.fillMaxSize().nestedScroll(conn).verticalScroll(scroll)
-        .pointerInput(Unit) { detectTapGestures(onLongPress = { Ui.edit = true }) }
         .padding(horizontal = 16.dp)) {
         page.widgets.forEach { w -> key(w.id) { WidgetBox(w, mode, i) } }
-        FavGrid(mode, i, page.apps)
+        FavGrid(mode, i, Drag.appsFor(mode, i) ?: page.apps)
         if (Ui.edit) EditBar(act, mode, i)
         Spacer(Modifier.height(80.dp))   // empty room so a long-press on the background is easy
     }
@@ -318,11 +335,12 @@ fun SmallBtn(s: String, onClick: () -> Unit) =
 @Composable
 private fun FavGrid(mode: Mode, page: Int, apps: List<String>) {
     val keys = apps.filter { Apps.tile(it) != null }
-    if (keys.isEmpty() && !Ui.edit) return
+    if (keys.isEmpty() && !Ui.edit && !Drag.active) return
     Card {
         Column {
-            if (keys.isEmpty()) Text("אין עדיין אפליקציות בדף הזה – הוסף למטה", color = Soft, fontSize = 13.sp)
-            ReorderGrid(keys, Store.cols, PickTarget.Fav(mode, page), 54.dp, label = true, onReorder = { Store.setApps(mode, page, it) })
+            if (keys.isEmpty()) Text(if (Drag.active) "שחרר כאן כדי להוסיף לדף הזה" else "אין עדיין אפליקציות בדף הזה – הוסף למטה",
+                color = Soft, fontSize = 13.sp, modifier = Modifier.padding(vertical = 18.dp))
+            IconGrid(keys, Store.cols, Slot.P(mode, page), 54.dp, label = true, modifier = Modifier.fillMaxWidth())
         }
     }
 }
@@ -336,7 +354,7 @@ private fun EditBar(act: MainActivity, mode: Mode, page: Int) {
     Card {
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text("עריכת מסך ה${mode.title} · דף ${page + 1} מתוך $count", color = Color.White, fontWeight = FontWeight.Bold)
-            Text("לחיצה ארוכה על אפליקציה והזזה = שינוי מקום (גם בסרגל התחתון). לחיצה ארוכה בלי הזזה = תפריט.", color = Soft, fontSize = 12.sp)
+            Text("לחיצה ארוכה על אפליקציה וגרירה: לכל מקום בדף, לסרגל התחתון ובחזרה, לדף אחר (החזק בקצה המסך) או ל\"הסרה\" למעלה. לחיצה ארוכה ושחרור בלי להזיז = תפריט.", color = Soft, fontSize = 12.sp)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Pill("＋ אפליקציה", Modifier.weight(1f)) { Ui.pick = PickTarget.Fav(mode, page); Ui.screen = Screen.DRAWER }
                 Pill("＋ ווידג'ט", Modifier.weight(1f)) { Ui.widgetMode = mode; Ui.widgetPage = page; Ui.screen = Screen.PICK_WIDGET }
@@ -391,11 +409,14 @@ private fun Dock() {
             Icon(Icons.Default.KeyboardArrowUp, null, tint = Soft)
         }
         Spacer(Modifier.height(8.dp))
-        Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(28.dp)).background(Glass).padding(horizontal = 6.dp, vertical = 2.dp),
+        Row(Modifier.fillMaxWidth().onGloballyPositioned { Drag.dockRect = it.boundsInRoot() }
+            .clip(RoundedCornerShape(28.dp)).background(if (Drag.active) Color(0xCC1E293B) else Glass)
+            .padding(horizontal = 6.dp, vertical = 2.dp),
             verticalAlignment = Alignment.CenterVertically) {
-            val keys = Store.dock.filter { Apps.tile(it) != null }
-            ReorderGrid(keys, keys.size.coerceAtLeast(1), PickTarget.Dock, 50.dp, label = false,
-                onReorder = { Store.updateDock(it) }, modifier = Modifier.weight(1f))
+            val keys = (Drag.dockList() ?: Store.dock).filter { Apps.tile(it) != null }
+            if (keys.isEmpty()) Text("גרור לכאן אפליקציות", color = Soft, fontSize = 13.sp,
+                modifier = Modifier.weight(1f).padding(vertical = 20.dp, horizontal = 12.dp))
+            else IconGrid(keys, keys.size, Slot.D, 50.dp, label = false, modifier = Modifier.weight(1f))
             Box(Modifier.padding(6.dp).size(50.dp).clip(CircleShape).background(Color(0x22FFFFFF))
                 .clickable { Ui.pick = null; Ui.screen = Screen.DRAWER }, contentAlignment = Alignment.Center) {
                 Icon(Icons.Default.Menu, "כל האפליקציות", tint = Color.White)

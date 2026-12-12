@@ -1,0 +1,346 @@
+package com.ilan.homelauncher
+
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.AnimationVector2D
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.VectorConverter
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.composed
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.hapticfeedback.HapticFeedback
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.PointerInputScope
+import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.onPlaced
+import androidx.compose.ui.layout.positionInParent
+import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.round
+import androidx.compose.ui.unit.sp
+import androidx.compose.foundation.pager.PagerState
+import androidx.compose.runtime.key
+import kotlinx.coroutines.launch
+
+/** Where an icon lives */
+sealed class Slot {
+    data class P(val mode: Mode, val page: Int) : Slot()   // a page of the home screen
+    data object D : Slot()                                 // the dock
+    data object W : Slot()                                 // the all-apps drawer
+}
+
+/**
+ * One global drag layer (like Samsung / Pixel launchers):
+ * long-press an icon anywhere → it lifts and follows the finger; the icons around it slide aside;
+ * it can move between pages (hold at the screen edge), between a page and the dock, out of the drawer,
+ * or onto "הסרה". Long-press and release without moving opens the app menu.
+ */
+object Drag {
+    class Entry(val key: String, val slot: Slot, val rect: Rect)
+
+    val icons = HashMap<String, Entry>()
+    var dockRect = Rect.Zero
+    var pagerRect = Rect.Zero
+    var removeRect = Rect.Zero
+    var pager: PagerState? = null
+
+    var key by mutableStateOf<String?>(null)
+    var active by mutableStateOf(false)
+    var pos by mutableStateOf(Offset.Zero)
+    var overRemove by mutableStateOf(false)
+    var edge by mutableIntStateOf(0)                  // -1 = finger at the left edge, 1 = right edge
+    var mode by mutableStateOf(Mode.HOME)
+    var work by mutableStateOf(mapOf<Int, List<String>>())
+    var dock by mutableStateOf(listOf<String>())
+    var source: Slot? = null
+    private var start = Offset.Zero
+    private var moved = false
+    private var pagesBefore = 0
+    var haptic: HapticFeedback? = null
+
+    fun id(slot: Slot, key: String) = when (slot) {
+        is Slot.P -> "p" + slot.mode.key + slot.page + "|" + key
+        Slot.D -> "d|$key"
+        Slot.W -> "w|$key"
+    }
+
+    /** The list to draw while dragging (null = draw the saved one) */
+    fun appsFor(m: Mode, page: Int): List<String>? = if (key != null && active && m == mode) work[page] ?: emptyList() else null
+    fun dockList(): List<String>? = if (key != null && active) dock else null
+    fun isLifted(k: String) = active && key == k
+
+    private fun usable(slot: Slot) = when (slot) {
+        Slot.W -> Ui.screen == Screen.DRAWER && Ui.pick == null
+        else -> Ui.screen == Screen.HOME
+    }
+
+    fun hit(p: Offset): Entry? = if (Ui.menuFor != null) null else icons.values.firstOrNull { it.rect.contains(p) && usable(it.slot) }
+
+    private fun buzz(t: HapticFeedbackType = HapticFeedbackType.TextHandleMove) = haptic?.performHapticFeedback(t)
+
+    fun begin(e: Entry, finger: Offset) {
+        key = e.key; source = e.slot; pos = finger; start = finger; moved = false
+        overRemove = false; edge = 0
+        if (e.slot != Slot.W) activate()
+    }
+
+    private fun activate() {
+        mode = Store.mode()
+        val pages = Store.pagesOf(mode)
+        pagesBefore = pages.size
+        work = pages.mapIndexed { i, p -> i to p.apps.filter { Apps.tile(it) != null } }.toMap()
+        dock = Store.dock.filter { Apps.tile(it) != null }
+        active = true
+        if (source == Slot.W) { Ui.drawerQuery = ""; Ui.screen = Screen.HOME }
+    }
+
+    fun move(finger: Offset, slop: Float, edgePx: Float) {
+        pos = finger
+        if (!moved && (finger - start).getDistance() > slop) moved = true
+        if (!active) { if (moved) activate() else return }
+        val k = key ?: return
+        overRemove = source != Slot.W && removeRect.contains(finger)
+        edge = 0
+        if (overRemove) return
+        when {
+            dockRect.contains(finger) -> hoverDock(k, finger)
+            pagerRect.contains(finger) -> {
+                edge = when { finger.x < pagerRect.left + edgePx -> -1; finger.x > pagerRect.right - edgePx -> 1; else -> 0 }
+                if (edge == 0) hoverPage(k, finger)
+            }
+        }
+    }
+
+    private fun currentPage() = pager?.currentPage ?: 0
+
+    private fun nearest(slot: Slot, inList: List<String>, finger: Offset, slack: Float): Entry? =
+        icons.values.filter { it.slot == slot && it.key in inList }
+            .minByOrNull { (it.rect.center - finger).getDistanceSquared() }
+            ?.takeIf { it.rect.inflate(slack).contains(finger) }
+
+    /** Removes k from every list and returns where it was on the pages (page, index) */
+    private fun takeOut(k: String): Pair<Int, Int>? {
+        var at: Pair<Int, Int>? = null
+        work = work.mapValues { (i, l) -> val x = l.indexOf(k); if (x >= 0) at = i to x; l - k }
+        dock = dock - k
+        return at
+    }
+
+    private fun hoverPage(k: String, finger: Offset) {
+        val page = currentPage()
+        val list = work[page] ?: emptyList()
+        val near = nearest(Slot.P(mode, page), list, finger, 20f)
+        if (near != null) {
+            if (near.key == k) return
+            val idx = list.indexOf(near.key)
+            takeOut(k)
+            val l = (work[page] ?: emptyList()).toMutableList(); l.add(idx.coerceIn(0, l.size), k)
+            work = work + (page to l); buzz()
+        } else if (k !in list) {
+            // empty space on the page: put it at the end
+            takeOut(k)
+            work = work + (page to (work[page] ?: emptyList()) + k); buzz()
+        }
+    }
+
+    private fun hoverDock(k: String, finger: Offset) {
+        val near = nearest(Slot.D, dock, finger, 40f)
+        if (near != null && near.key == k) return
+        if (k in dock) {
+            if (near == null) return
+            val idx = dock.indexOf(near.key)
+            dock = (dock - k).toMutableList().also { it.add(idx.coerceIn(0, it.size), k) }; buzz(); return
+        }
+        if (dock.size < 5) {
+            val idx = if (near == null) dock.size else dock.indexOf(near.key)
+            takeOut(k)
+            dock = dock.toMutableList().also { it.add(idx.coerceIn(0, it.size), k) }; buzz()
+        } else if (near != null) {
+            // dock is full: swap with the icon under the finger, which goes to where the dragged one was
+            val at = takeOut(k)
+            val x = near.key; val idx = dock.indexOf(x)
+            dock = dock.toMutableList().also { it[idx] = k }
+            val (pg, pi) = at ?: (currentPage() to (work[currentPage()]?.size ?: 0))
+            val l = (work[pg] ?: emptyList()).toMutableList(); l.add(pi.coerceIn(0, l.size), x)
+            work = work + (pg to l); buzz()
+        }
+    }
+
+    /** Called when the edge-hold timer fires: returns the page to scroll to, adding a page past the last one */
+    fun edgeTarget(rtl: Boolean): Int? {
+        val ps = pager ?: return null
+        val forward = if (rtl) edge < 0 else edge > 0
+        val t = ps.currentPage + if (forward) 1 else -1
+        if (t < 0) return null
+        if (t >= Store.pagesOf(mode).size) {
+            if (work[ps.currentPage].isNullOrEmpty()) return null   // don't stack empty pages
+            Store.addPage(mode); work = work + (t to emptyList())
+        }
+        return t
+    }
+
+    fun end() {
+        val k = key
+        edge = 0
+        if (k == null) return reset()
+        if (!moved) {
+            // a long press without moving: the app menu
+            val from = when (val s = source) { is Slot.P -> PickTarget.Fav(s.mode, s.page); Slot.D -> PickTarget.Dock; else -> null }
+            reset(); MenuState.ctx = MenuCtx(k, from); Ui.menuFor = k; return
+        }
+        if (!active) return reset()
+        if (overRemove) takeOut(k)
+        else if (work.values.none { k in it } && k !in dock) {
+            // dropped from the drawer on nothing in particular: end of the current page
+            val p = currentPage(); work = work + (p to (work[p] ?: emptyList()) + k)
+        }
+        // save
+        val pages = Store.pagesOf(mode)
+        work.forEach { (i, l) -> if (i < pages.size && pages[i].apps.filter { Apps.tile(it) != null } != l) Store.setApps(mode, i, l) }
+        if (Store.dock.filter { Apps.tile(it) != null } != dock) Store.updateDock(dock)
+        // pages added while dragging that stayed empty go away
+        for (i in Store.pagesOf(mode).size - 1 downTo pagesBefore) {
+            val pg = Store.pagesOf(mode).getOrNull(i) ?: continue
+            if (pg.apps.isEmpty() && pg.widgets.isEmpty()) Store.removePage(mode, i)
+        }
+        buzz(HapticFeedbackType.LongPress)
+        reset()
+    }
+
+    fun reset() { key = null; active = false; overRemove = false; edge = 0; source = null }
+}
+
+/** The single gesture loop that runs above everything (installed on the root) */
+suspend fun PointerInputScope.dragGestures() {
+    val slop = viewConfiguration.touchSlop
+    val edgePx = 26.dp.toPx()
+    awaitEachGesture {
+        val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+        val onIcon = Drag.hit(down.position)
+        val onPage = Ui.screen == Screen.HOME && Drag.pagerRect.contains(down.position)
+        if (onIcon == null && !onPage) return@awaitEachGesture
+        // wait for a long press; any movement or lift first = an ordinary tap / scroll
+        val r = withTimeoutOrNull(viewConfiguration.longPressTimeoutMillis) {
+            var res = 0
+            while (res == 0) {
+                val ch = awaitPointerEvent(PointerEventPass.Initial).changes.firstOrNull { it.id == down.id }
+                res = when {
+                    ch == null || !ch.pressed -> 1
+                    (ch.position - down.position).getDistance() > slop -> 2
+                    else -> 0
+                }
+            }
+            res
+        }
+        if (r != null) return@awaitEachGesture
+        if (onIcon == null) {   // long press on an empty spot of the page: edit mode
+            Drag.haptic?.performHapticFeedback(HapticFeedbackType.LongPress); Ui.edit = true; return@awaitEachGesture
+        }
+        Drag.haptic?.performHapticFeedback(HapticFeedbackType.LongPress)
+        Drag.begin(onIcon, down.position)
+        try {
+            while (true) {
+                val ch = awaitPointerEvent(PointerEventPass.Initial).changes.firstOrNull { it.id == down.id } ?: break
+                ch.consume()
+                if (!ch.pressed) break
+                Drag.move(ch.position, slop, edgePx)
+            }
+        } finally { Drag.end() }
+    }
+}
+
+/** Registers an icon's place on screen so the drag layer can find it */
+fun Modifier.dragSlot(slot: Slot, key: String): Modifier = composed {
+    val id = Drag.id(slot, key)
+    DisposableEffect(id) { onDispose { Drag.icons.remove(id) } }
+    onGloballyPositioned { Drag.icons[id] = Drag.Entry(key, slot, it.boundsInRoot()) }
+}
+
+/** Slides an item smoothly to its new place when the list around it changes */
+fun Modifier.animatePlacement(): Modifier = composed {
+    val scope = rememberCoroutineScope()
+    var target by remember { mutableStateOf(IntOffset.Zero) }
+    var anim by remember { mutableStateOf<Animatable<IntOffset, AnimationVector2D>?>(null) }
+    this.onPlaced { target = it.positionInParent().round() }
+        .offset {
+            val a = anim ?: Animatable(target, IntOffset.VectorConverter).also { anim = it }
+            if (a.targetValue != target) scope.launch { a.animateTo(target, spring(stiffness = Spring.StiffnessMediumLow)) }
+            a.value - target
+        }
+}
+
+/** A grid of icons in one layout, so icons glide between rows too */
+@Composable
+fun IconGrid(keys: List<String>, cols: Int, slot: Slot, iconSize: Dp, label: Boolean, modifier: Modifier = Modifier) {
+    val n = cols.coerceAtLeast(1)
+    Layout(modifier = modifier, content = {
+        keys.forEach { k ->
+            key(k) {
+                Box(Modifier.animatePlacement().dragSlot(slot, k).graphicsLayer { alpha = if (Drag.isLifted(k)) 0f else 1f },
+                    contentAlignment = Alignment.Center) {
+                    AppIcon(k, size = iconSize, label = label)
+                }
+            }
+        }
+    }) { ms, c ->
+        val w = if (c.hasBoundedWidth) c.maxWidth else (n * 80.dp.roundToPx())
+        val cw = w / n
+        val ps = ms.map { it.measure(Constraints(minWidth = cw, maxWidth = cw)) }
+        val rowH = ps.maxOfOrNull { it.height } ?: 0
+        val rows = (ps.size + n - 1) / n
+        layout(w, rows * rowH) { ps.forEachIndexed { i, p -> p.placeRelative((i % n) * cw, (i / n) * rowH) } }
+    }
+}
+
+/** The lifted icon that follows the finger, and the "remove" target at the top */
+@Composable
+fun DragOverlay() {
+    val k = Drag.key ?: return
+    if (!Drag.active) return
+    if (Drag.source != Slot.W) {
+        val bg by animateFloatAsState(if (Drag.overRemove) 1f else 0.55f, label = "rm")
+        Box(Modifier.fillMaxWidth().statusBarsPadding().padding(horizontal = 40.dp, vertical = 6.dp).height(52.dp)
+            .onGloballyPositioned { Drag.removeRect = it.boundsInRoot() }
+            .clip(RoundedCornerShape(26.dp)).background(Color(0xFFDC2626).copy(alpha = bg)),
+            contentAlignment = Alignment.Center) {
+            Text(if (Drag.overRemove) "שחרר להסרה מהמסך" else "✕  גרור לכאן להסרה מהמסך", color = Color.White, fontSize = 15.sp)
+        }
+    }
+    val size = 58.dp
+    Box(Modifier.offset { (Drag.pos - Offset(size.toPx() / 2, size.toPx() * 0.7f)).round() }
+        .graphicsLayer { scaleX = 1.12f; scaleY = 1.12f; alpha = if (Drag.overRemove) 0.5f else 1f }
+        .shadow(12.dp, RoundedCornerShape(18.dp))) {
+        AppIcon(k, size = size, label = false, interactive = false)
+    }
+}

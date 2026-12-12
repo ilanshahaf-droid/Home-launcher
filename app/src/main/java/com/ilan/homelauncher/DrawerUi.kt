@@ -84,6 +84,8 @@ fun DrawerScreen() {
         if (pick != null) Text(
             when (pick) { is PickTarget.Fav -> "בחר מה להוסיף למסך ה${pick.m.title}"; PickTarget.Dock -> "בחר אפליקציה לסרגל התחתון" },
             color = Accent, fontWeight = FontWeight.Bold, fontSize = 16.sp, modifier = Modifier.padding(start = 18.dp, top = 12.dp))
+        if (pick == null) Text("טיפ: לחיצה ארוכה על אפליקציה וגרירה מניחה אותה ישר במסך הבית או בסרגל התחתון",
+            color = Soft, fontSize = 12.sp, modifier = Modifier.padding(start = 18.dp, top = 10.dp))
         Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
             TextField(value = q, onValueChange = { Ui.drawerQuery = it }, singleLine = true,
                 placeholder = { Text(if (pick == null) "חיפוש אפליקציות, אתרים ואנשי קשר" else "חיפוש") },
@@ -118,15 +120,15 @@ fun DrawerScreen() {
             }
             if (ql.isEmpty() && mine.isNotEmpty()) {
                 header("האפליקציות שלי")
-                items(mine, key = { "m" + it.key }) { a -> AppIcon(a.key, size = 50.dp, onClick = { chosen(a.key) }) }
+                items(mine, key = { "m" + it.key }) { a -> AppIcon(a.key, size = 50.dp, onClick = { chosen(a.key) }, modifier = Modifier.dragSlot(Slot.W, a.key)) }
             }
             if (foundWeb.isNotEmpty()) {
                 header("האתרים שלי")
-                items(foundWeb, key = { "w" + it.key }) { w -> AppIcon(w.key, size = 50.dp, onClick = { chosen(w.key) }) }
+                items(foundWeb, key = { "w" + it.key }) { w -> AppIcon(w.key, size = 50.dp, onClick = { chosen(w.key) }, modifier = Modifier.dragSlot(Slot.W, w.key)) }
             }
             if (foundApps.isNotEmpty()) {
                 header(if (ql.isEmpty()) "כל האפליקציות" else "אפליקציות")
-                items(foundApps, key = { "a" + it.key }) { a -> AppIcon(a.key, size = 50.dp, onClick = { chosen(a.key) }) }
+                items(foundApps, key = { "a" + it.key }) { a -> AppIcon(a.key, size = 50.dp, onClick = { chosen(a.key) }, modifier = Modifier.dragSlot(Slot.W, a.key)) }
             }
             if (ql.isNotEmpty() && pick == null) item(span = { GridItemSpan(maxLineSpan) }) {
                 Row(Modifier.fillMaxWidth().padding(8.dp).clip(RoundedCornerShape(16.dp)).background(Color(0x22FFFFFF))
