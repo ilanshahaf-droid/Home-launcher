@@ -35,6 +35,7 @@ object Ui {
     var resumed by mutableIntStateOf(0)              // bumps on every resume (refresh calendar etc.)
     var drawerQuery by mutableStateOf("")
     var openFolder by mutableStateOf<String?>(null)  // folder key shown as a popup
+    var homeMenu by mutableStateOf(false)            // the long-press menu of the home screen
 
     fun home() { screen = Screen.HOME; pick = null; menuFor = null; drawerQuery = "" }
 }
@@ -53,6 +54,7 @@ class MainActivity : ComponentActivity() {
                 when {
                     Ui.menuFor != null -> Ui.menuFor = null
                     Ui.openFolder != null -> Ui.openFolder = null
+                    Ui.homeMenu -> Ui.homeMenu = false
                     Ui.screen != Screen.HOME -> Ui.home()
                     Ui.edit -> Ui.edit = false
                     // on the home screen Back does nothing, like every launcher
@@ -84,7 +86,7 @@ class MainActivity : ComponentActivity() {
         super.onNewIntent(intent)
         // Home pressed while the launcher is already showing: go back to the main screen
         if (intent.hasCategory(Intent.CATEGORY_HOME)) {
-            Ui.home(); Ui.edit = false; Ui.openFolder = null; Ui.homePressed++
+            Ui.home(); Ui.edit = false; Ui.openFolder = null; Ui.homeMenu = false; Ui.homePressed++
         }
     }
 

@@ -226,6 +226,17 @@ fun WidgetPicker(act: MainActivity) {
             RoundBtn(Icons.Default.Close, "סגירה") { Ui.home() }
         }
         LazyColumn(Modifier.fillMaxSize().padding(horizontal = 12.dp)) {
+            item { SectionTitle("ווידג'טים של הבית שלי") }
+            items(Widgets.builtins.size) { bi ->
+                val (kind, label) = Widgets.builtins[bi]
+                Row(Modifier.fillMaxWidth().padding(vertical = 4.dp).clip(RoundedCornerShape(16.dp)).background(Color(0x1FFFFFFF))
+                    .clickable { Widgets.addBuiltin(kind, Ui.widgetMode, Ui.widgetPage); Ui.home() }.padding(14.dp),
+                    verticalAlignment = Alignment.CenterVertically) {
+                    Text(when (kind) { "clock" -> "🕘"; "agenda" -> "📅"; "battery" -> "🔋"; else -> "📝" }, fontSize = 30.sp)
+                    Spacer(Modifier.width(14.dp))
+                    Text(label, color = Color.White, fontSize = 15.sp)
+                }
+            }
             val firstOther = list.indexOfFirst { !it.provider.packageName.startsWith("com.ilan.") }
             items(list.size, key = { list[it].provider.flattenToString() }) { idx ->
                 val info = list[idx]

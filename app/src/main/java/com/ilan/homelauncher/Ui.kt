@@ -7,6 +7,10 @@ import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.foundation.LocalOverscrollConfiguration
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Density
 import kotlinx.coroutines.delay
@@ -71,31 +75,47 @@ data class MenuCtx(val key: String, val from: PickTarget?)
 
 object MenuState { var ctx: MenuCtx? = null }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun Root(act: MainActivity) {
     val base = LocalDensity.current
     // text size and font from the design settings apply everywhere
     CompositionLocalProvider(LocalDensity provides Density(base.density, base.fontScale * Look.textScale)) {
     MaterialTheme(colorScheme = darkColorScheme(primary = Accent, secondary = Work)) {
-        CompositionLocalProvider(LocalTextStyle provides LocalTextStyle.current.copy(fontFamily = Look.family)) {
+        CompositionLocalProvider(LocalTextStyle provides LocalTextStyle.current.copy(fontFamily = Look.family),
+            LocalOverscrollConfiguration provides null) {
         val haptic = LocalHapticFeedback.current
         Drag.haptic = haptic
         LaunchedEffect(Drag.key) { while (Drag.key != null) { delay(50); Drag.tick() } }
-        Box(Modifier.fillMaxSize().pointerInput(Unit) { dragGestures() }) {
-            AnimatedContent(targetState = Ui.screen, label = "screen", transitionSpec = {
-                if (targetState == Screen.DRAWER) (slideInVertically { it / 6 } + fadeIn()) togetherWith fadeOut()
-                else if (initialState == Screen.DRAWER && targetState == Screen.HOME) fadeIn() togetherWith (slideOutVertically { it / 6 } + fadeOut())
-                else fadeIn() togetherWith fadeOut()
-            }) { s ->
-                when (s) {
-                    Screen.HOME -> HomeScreen(act)
-                    Screen.DRAWER -> DrawerScreen()
+        val scope = rememberCoroutineScope()
+        DrawerMotion.scope = scope
+        // a Home / Back / button that changes the screen moves the drawer (unless a finger is moving it)
+        LaunchedEffect(Ui.screen) {
+            if (!DrawerMotion.dragging) {
+                val want = if (Ui.screen == Screen.DRAWER) 0f else 1f
+                if (DrawerMotion.target != want || DrawerMotion.pos != want) DrawerMotion.animateTo(want)
+            }
+        }
+        Box(Modifier.fillMaxSize().onSizeChanged { DrawerMotion.heightPx = it.height.toFloat().coerceAtLeast(1f) }
+            .pointerInput(Unit) { dragGestures() }) {
+            val main = Ui.screen == Screen.HOME || Ui.screen == Screen.DRAWER
+            AnimatedContent(targetState = main, label = "screen", transitionSpec = { fadeIn() togetherWith fadeOut() }) { isMain ->
+                if (isMain) Box(Modifier.fillMaxSize()) {
+                    HomeScreen(act)
+                    if (DrawerMotion.visible) {
+                        // dim the home screen as the drawer comes up, then the drawer itself, following the finger
+                        Box(Modifier.fillMaxSize().graphicsLayer { alpha = (1f - DrawerMotion.pos) }.background(Color(0x66000000)))
+                        Box(Modifier.fillMaxSize().graphicsLayer { translationY = DrawerMotion.pos * size.height }) { DrawerScreen() }
+                    }
+                } else when (Ui.screen) {
                     Screen.SETTINGS -> SettingsScreen()
                     Screen.DESIGN -> DesignScreen()
                     Screen.PICK_WIDGET -> WidgetPicker(act)
+                    else -> {}
                 }
             }
             DragOverlay()
+            if (Ui.homeMenu) HomeMenu()
             if (Ui.openFolder != null) FolderDialog()
             if (Ui.menuFor != null) AppMenu()
         }

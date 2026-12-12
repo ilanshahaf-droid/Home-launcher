@@ -110,15 +110,8 @@ fun HomeScreen(act: MainActivity) {
 
     Column(Modifier.fillMaxSize().background(Look.background()).statusBarsPadding().navigationBarsPadding()) {
         // fixed top: clock, mode switch, small schedule window. Swipe down here = notifications
-        var down by remember { mutableFloatStateOf(0f) }
         Column(Modifier.fillMaxWidth()
-            .pointerInput(Unit) {
-                detectVerticalDragGestures(onDragStart = { down = 0f }, onDragEnd = { down = 0f }) { _, d ->
-                    down += d
-                    if (down > 120f) { down = -10000f; act.expandNotifications() }
-                    if (down < -120f && down > -5000f) { down = -10000f; if (!Ui.edit) Ui.screen = Screen.DRAWER }
-                }
-            }
+            .drawerSwipe(onPullDown = if (Look.swipeNotif) ({ act.expandNotifications() }) else null)
             .padding(horizontal = 16.dp)) {
             Header(now, mode)
             if (Look.showModeBar) ModeBar(mode)
@@ -155,6 +148,7 @@ fun HomeScreen(act: MainActivity) {
                     modifier = Modifier.padding(horizontal = 4.dp))
             }
         }
+        if (Ui.edit) EditToolbar(mode)
         Dock()
     }
 }
@@ -183,26 +177,24 @@ private fun PageContent(act: MainActivity, mode: Mode, i: Int) {
     val scroll = rememberScrollState()
     LaunchedEffect(Ui.homePressed) { if (Ui.homePressed > 0) scroll.animateScrollTo(0) }
 
-    // swipe down at the top → notifications, swipe up at the bottom → all apps
+    // swipe down at the top → notifications; swipe up past the end → the drawer follows the finger (DrawerMotion)
     var pull by remember { mutableFloatStateOf(0f) }
     val conn = remember {
         object : NestedScrollConnection {
             override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset {
-                if (source == NestedScrollSource.UserInput && available.y != 0f) {
-                    pull = if (pull == 0f || (available.y > 0) == (pull > 0)) pull + available.y else available.y
-                    if (pull > 160f) { pull = 0f; act.expandNotifications() }
-                    if (pull < -160f) { pull = 0f; if (!Ui.edit) Ui.screen = Screen.DRAWER }
+                if (source == NestedScrollSource.UserInput && available.y > 0f && !DrawerMotion.dragging && Look.swipeNotif) {
+                    pull += available.y
+                    if (pull > 160f) { pull = -1e9f; act.expandNotifications() }
                 }
                 return Offset.Zero
             }
             override suspend fun onPostFling(consumed: Velocity, available: Velocity): Velocity { pull = 0f; return Velocity.Zero }
         }
     }
-    Column(Modifier.fillMaxSize().nestedScroll(conn).verticalScroll(scroll)
+    Column(Modifier.fillMaxSize().nestedScroll(DrawerMotion.homeConnection).nestedScroll(conn).verticalScroll(scroll)
         .padding(horizontal = 16.dp)) {
         page.widgets.forEach { w -> key(w.id) { WidgetBox(w, mode, i) } }
         FavGrid(mode, i, Drag.appsFor(mode, i) ?: page.apps)
-        if (Ui.edit) EditBar(act, mode, i)
         Spacer(Modifier.height(80.dp))   // empty room so a long-press on the background is easy
     }
 }
@@ -222,7 +214,7 @@ private fun Header(now: Long, mode: Mode) {
         }
         if (Ui.edit) RoundBtn(Icons.Default.Check, "סיום עריכה", Accent) { Ui.edit = false }
         else {
-            RoundBtn(Icons.Default.Edit, "עריכה") { Ui.edit = true }
+            RoundBtn(Icons.Default.Edit, "תפריט מסך הבית") { Ui.homeMenu = true }
             Spacer(Modifier.width(8.dp))
             RoundBtn(Icons.Default.Settings, "הגדרות") { Ui.screen = Screen.SETTINGS }
         }
@@ -377,52 +369,21 @@ private fun FavGrid(mode: Mode, page: Int, apps: List<String>) {
     }
 }
 
+/** Shown while editing a page ("עריכת דף"): widget controls appear on the widgets, page tools here */
 @Composable
-private fun EditBar(act: MainActivity, mode: Mode, page: Int) {
-    val c = LocalContext.current
+private fun EditToolbar(mode: Mode) {
+    val ps = Drag.pager
     val count = Store.pagesOf(mode).size
-    val mine by produceState(emptyList<AppWidgetProviderInfo>()) { value = withContext(Dispatchers.IO) { Widgets.mine(c) } }
+    val page = (ps?.currentPage ?: 0).coerceAtMost(count - 1)
     var askDelete by remember { mutableStateOf(false) }
-    Card {
-        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text("עריכת מסך ה${mode.title} · דף ${page + 1} מתוך $count", color = Color.White, fontWeight = FontWeight.Bold)
-            Text("לחיצה ארוכה על אפליקציה וגרירה: לכל מקום בדף, לסרגל התחתון ובחזרה, לדף אחר (החזק בקצה המסך) או ל\"הסרה\" למעלה. לחיצה ארוכה ושחרור בלי להזיז = תפריט.", color = Soft, fontSize = 12.sp)
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Pill("＋ אפליקציה", Modifier.weight(1f)) { Ui.pick = PickTarget.Fav(mode, page); Ui.screen = Screen.DRAWER }
-                Pill("＋ ווידג'ט", Modifier.weight(1f)) { Ui.widgetMode = mode; Ui.widgetPage = page; Ui.screen = Screen.PICK_WIDGET }
-                Pill("＋ לסרגל", Modifier.weight(1f)) { Ui.pick = PickTarget.Dock; Ui.screen = Screen.DRAWER }
-            }
-            Text("ווידג'טים של הבית שלי", color = Soft, fontSize = 12.sp)
-            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                Widgets.builtins.forEach { (kind, label) ->
-                    Pill(label, bg = Look.accentColor.copy(alpha = 0.35f)) { Widgets.addBuiltin(kind, mode, page) }
-                }
-            }
-            if (mine.isNotEmpty()) {
-                Text("הווידג'טים של האפליקציות שלי – הקש להוספה לדף הזה", color = Soft, fontSize = 12.sp)
-                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    mine.forEach { info ->
-                        Pill(Widgets.appLabel(c, info.provider.packageName) + " · " + info.loadLabel(c.packageManager), bg = Color(0x334F46E5)) {
-                            Widgets.add(act, info, mode, page)
-                        }
-                    }
-                }
-            }
-            Pill("🎨  עיצוב: גופן, גדלים, רקע, צבעים ומה מוצג", Modifier.fillMaxWidth(), bg = Color(0x334F46E5)) { Ui.screen = Screen.DESIGN }
-            Text("דפים (החלקה ימינה/שמאלה ביניהם · או החלק עד הדף \"＋\" בסוף)", color = Soft, fontSize = 12.sp)
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Pill("＋ דף חדש", Modifier.weight(1f)) { Store.addPage(mode) }
-                if (count > 1) {
-                    if (page > 0) Pill("→ ימינה", Modifier.weight(1f)) { Store.movePage(mode, page, -1) }
-                    if (page < count - 1) Pill("שמאלה ←", Modifier.weight(1f)) { Store.movePage(mode, page, 1) }
-                    Pill("מחיקת הדף", Modifier.weight(1f), bg = Color(0x55DC2626)) { askDelete = true }
-                }
-            }
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("חלון הלו״ז במסך ה${mode.title}", color = Color.White, fontSize = 14.sp, modifier = Modifier.weight(1f))
-                Switch(checked = Store.showCal[mode] != false, onCheckedChange = { Store.setShowCal(mode, it) })
-            }
-        }
+    Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp).clip(Look.cardShape).background(Look.cardColor(0.2f)).padding(6.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        Text("דף ${page + 1}/$count", color = Color.White, fontSize = 13.sp, modifier = Modifier.padding(horizontal = 6.dp))
+        if (page > 0) SmallBtn("→") { Store.movePage(mode, page, -1) }
+        if (page < count - 1) SmallBtn("←") { Store.movePage(mode, page, 1) }
+        if (count > 1) Pill("🗑 מחיקה", bg = Color(0x55DC2626)) { askDelete = true }
+        Spacer(Modifier.weight(1f))
+        Pill("✓ סיום", bg = Look.accentColor) { Ui.edit = false }
     }
     if (askDelete) AlertDialog(onDismissRequest = { askDelete = false }, containerColor = Color(0xFF172033),
         title = { Text("למחוק את דף ${page + 1}?") },
@@ -438,14 +399,9 @@ fun Pill(s: String, modifier: Modifier = Modifier, bg: Color = Color(0x33FFFFFF)
 
 @Composable
 private fun Dock() {
-    var up by remember { mutableFloatStateOf(0f) }
     Column(Modifier.fillMaxWidth()
-        // swipe up from the bottom of the screen = all apps
-        .pointerInput(Unit) {
-            detectVerticalDragGestures(onDragStart = { up = 0f }) { _, d ->
-                up += d; if (up < -90f) { up = 100000f; if (!Ui.edit) { Ui.pick = null; Ui.screen = Screen.DRAWER } }
-            }
-        }
+        // swipe up from the bottom of the screen = the drawer comes up with the finger
+        .drawerSwipe()
         .padding(horizontal = 12.dp, vertical = 8.dp)) {
         if (Look.showSearch) {
             Row(Modifier.fillMaxWidth().clip(Look.cardShape).background(Glass)

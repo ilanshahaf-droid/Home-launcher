@@ -93,6 +93,13 @@ fun DesignScreen() {
             SectionTitle("צבע הדגשה")
             Swatches(Look.accents.map { Brush.linearGradient(listOf(Color(it), Color(it))) }, Look.accent) { ch { Look.accent = it } }
 
+            SectionTitle("פריסה והתנהגות")
+            Text("אפליקציות בשורה בתיקייה", color = Color.White, fontSize = 14.sp)
+            Chips(listOf("3", "4", "5"), Look.folderCols - 3) { ch { Look.folderCols = it + 3 } }
+            Toggle("נעילת פריסה (בלי גרירת סמלים)", Look.lockLayout) { ch { Look.lockLayout = it } }
+            Toggle("החלקה למטה פותחת את ההתראות", Look.swipeNotif) { ch { Look.swipeNotif = it } }
+            Toggle("אפליקציות חדשות נוספות למסך הבית", Look.autoAdd) { ch { Look.autoAdd = it } }
+
             SectionTitle("מה מוצג במסך")
             Toggle("שעון", Look.showClock) { ch { Look.showClock = it } }
             Toggle("תאריך וברכה", Look.showGreeting) { ch { Look.showGreeting = it } }

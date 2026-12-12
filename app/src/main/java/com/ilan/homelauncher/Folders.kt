@@ -63,7 +63,7 @@ fun FolderDialog() {
                 }
             }
             if (f.apps.isEmpty()) Text("התיקייה ריקה", color = Soft, fontSize = 14.sp)
-            f.apps.filter { Apps.tile(it) != null }.chunked(4).forEach { row ->
+            f.apps.filter { Apps.tile(it) != null }.chunked(Look.folderCols).forEach { row ->
                 Row(Modifier.fillMaxWidth()) {
                     row.forEach { k ->
                         Box(Modifier.weight(1f).clip(RoundedCornerShape(14.dp))
@@ -73,7 +73,7 @@ fun FolderDialog() {
                             AppIcon(k, size = 50.dp, label = true, interactive = false)
                         }
                     }
-                    repeat(4 - row.size) { Spacer(Modifier.weight(1f)) }
+                    repeat(Look.folderCols - row.size) { Spacer(Modifier.weight(1f)) }
                 }
             }
             val s = sel

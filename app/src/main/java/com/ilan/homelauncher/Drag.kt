@@ -109,8 +109,8 @@ object Drag {
     fun isLifted(k: String) = active && key == k
 
     private fun usable(slot: Slot) = when (slot) {
-        Slot.W -> Ui.screen == Screen.DRAWER && Ui.pick == null
-        else -> Ui.screen == Screen.HOME
+        Slot.W -> Ui.screen == Screen.DRAWER && Ui.pick == null && DrawerMotion.pos <= 0.001f
+        else -> Ui.screen == Screen.HOME && DrawerMotion.pos >= 0.999f && !Ui.homeMenu
     }
 
     fun hit(p: Offset): Entry? = if (Ui.menuFor != null) null else icons.values.firstOrNull { it.rect.contains(p) && usable(it.slot) }
@@ -295,7 +295,7 @@ suspend fun PointerInputScope.dragGestures() {
     awaitEachGesture {
         val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
         val onIcon = Drag.hit(down.position)
-        val onPage = Ui.screen == Screen.HOME && Drag.pagerRect.contains(down.position)
+        val onPage = Ui.screen == Screen.HOME && DrawerMotion.pos >= 0.999f && Drag.pagerRect.contains(down.position)
         if (onIcon == null && !onPage) return@awaitEachGesture
         // wait for a long press; any movement or lift first = an ordinary tap / scroll
         val r = withTimeoutOrNull(viewConfiguration.longPressTimeoutMillis) {
@@ -311,10 +311,17 @@ suspend fun PointerInputScope.dragGestures() {
             res
         }
         if (r != null) return@awaitEachGesture
-        if (onIcon == null) {   // long press on an empty spot of the page: edit mode
-            if (Look.haptics) Drag.haptic?.performHapticFeedback(HapticFeedbackType.LongPress); Ui.edit = true; return@awaitEachGesture
+        if (onIcon == null) {   // long press on an empty spot of the page: the home-screen menu
+            if (Look.haptics) Drag.haptic?.performHapticFeedback(HapticFeedbackType.LongPress)
+            if (!Ui.edit) Ui.homeMenu = true
+            return@awaitEachGesture
         }
         if (Look.haptics) Drag.haptic?.performHapticFeedback(HapticFeedbackType.LongPress)
+        if (Look.lockLayout && onIcon.slot != Slot.W) {   // layout locked: just the app menu
+            val from = when (val sl = onIcon.slot) { is Slot.P -> PickTarget.Fav(sl.mode, sl.page); Slot.D -> PickTarget.Dock; else -> null }
+            MenuState.ctx = MenuCtx(onIcon.key, from); Ui.menuFor = onIcon.key
+            return@awaitEachGesture
+        }
         Drag.begin(onIcon, down.position)
         try {
             while (true) {

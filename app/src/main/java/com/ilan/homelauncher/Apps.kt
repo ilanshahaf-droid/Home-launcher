@@ -63,7 +63,7 @@ object Apps {
 
     private fun la(c: Context) = c.getSystemService(LauncherApps::class.java)
 
-    fun load(c: Context) {
+    fun load(c: Context, added: String? = null) {
         val app = c.applicationContext
         Thread {
             val list = la(app).getActivityList(null, Process.myUserHandle())
@@ -73,13 +73,19 @@ object Apps {
                 infos[k] = it
                 AppEntry(k, it.componentName.packageName, it.componentName.className, it.label.toString())
             }.filter { it.pkg != app.packageName }.sortedWith { a, b -> col.compare(a.label, b.label) }
-            main.post { all = entries; seedDefaults(app) }
+            main.post {
+                all = entries; seedDefaults(app)
+                if (added != null && Look.autoAdd) autoAdd(added)
+            }
         }.start()
         if (!registered) {
             registered = true
             la(app).registerCallback(object : LauncherApps.Callback() {
                 override fun onPackageRemoved(p: String, u: UserHandle) = changed(p)
-                override fun onPackageAdded(p: String, u: UserHandle) = changed(p)
+                override fun onPackageAdded(p: String, u: UserHandle) {
+                    icons.keys.filter { it.startsWith("app:$p/") }.forEach { icons.remove(it) }
+                    load(app, added = p); Updates.forget(p)
+                }
                 override fun onPackageChanged(p: String, u: UserHandle) = changed(p)
                 override fun onPackagesAvailable(p: Array<out String>, u: UserHandle, r: Boolean) = load(app)
                 override fun onPackagesUnavailable(p: Array<out String>, u: UserHandle, r: Boolean) = load(app)
@@ -89,6 +95,13 @@ object Apps {
                 }
             }, main)
         }
+    }
+
+    /** A newly installed app goes to the last page of the home screen (if it is not placed anywhere yet) */
+    private fun autoAdd(pkg: String) {
+        val key = all.firstOrNull { it.pkg == pkg }?.key ?: return
+        val placed = Mode.entries.any { key in Store.allApps(it) } || key in Store.dock || Store.folders.values.any { key in it.apps }
+        if (!placed) Store.addFav(Mode.HOME, Store.pagesOf(Mode.HOME).size - 1, key)
     }
 
     fun installed(pkg: String) = all.any { it.pkg == pkg }

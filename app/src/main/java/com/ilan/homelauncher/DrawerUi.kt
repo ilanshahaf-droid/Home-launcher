@@ -96,14 +96,8 @@ fun DrawerScreen() {
         if (pick != null) Ui.home() else { Ui.drawerQuery = "" ; Ui.screen = Screen.HOME }
     }
 
-    var headPull by remember { mutableFloatStateOf(0f) }
     Column(Modifier.fillMaxSize().background(GlassStrong).statusBarsPadding().navigationBarsPadding().imePadding()
-        .pointerInput(Unit) {
-            // a downward swipe on the top part (search area) closes too
-            detectVerticalDragGestures(onDragStart = { headPull = 0f }) { _, d ->
-                headPull += d; if (headPull > 140f) { headPull = -100000f; Ui.home() }
-            }
-        }) {
+        .drawerSwipe(inDrawer = true)) {
         if (pick != null) Text(
             when (pick) {
                 is PickTarget.Fav -> "בחר מה להוסיף למסך ה${pick.m.title}"
@@ -133,21 +127,8 @@ fun DrawerScreen() {
         }
 
         val cols = Store.cols + 1
-        // pulling down when the list is already at the top closes the drawer
-        val closeConn = remember {
-            object : NestedScrollConnection {
-                var pull = 0f
-                override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset {
-                    if (source == NestedScrollSource.UserInput) {
-                        pull = if (available.y > 0f) pull + available.y else 0f
-                        if (pull > 140f) { pull = 0f; val f = (Ui.pick as? PickTarget.Into)?.folder; Ui.home(); if (f != null) Ui.openFolder = f }
-                    }
-                    return Offset.Zero
-                }
-                override suspend fun onPostFling(consumed: Velocity, available: Velocity): Velocity { pull = 0f; return Velocity.Zero }
-            }
-        }
-        LazyVerticalGrid(GridCells.Fixed(cols), Modifier.fillMaxSize().nestedScroll(closeConn).padding(horizontal = 8.dp)) {
+        // pulling down when the list is at the top closes the drawer, following the finger (from anywhere on the list)
+        LazyVerticalGrid(GridCells.Fixed(cols), Modifier.fillMaxSize().nestedScroll(DrawerMotion.drawerConnection).padding(horizontal = 8.dp)) {
             fun header(s: String) = item(span = { GridItemSpan(maxLineSpan) }) { SectionTitle(s, Modifier.padding(start = 8.dp)) }
 
             if (ql.isNotEmpty() && pick == null) {

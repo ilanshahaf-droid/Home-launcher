@@ -78,6 +78,10 @@ object Look {
     var showDots by mutableStateOf(true)
     var showBadges by mutableStateOf(true)
     var haptics by mutableStateOf(true)
+    var swipeNotif by mutableStateOf(true)     // swipe down on the home screen = notifications
+    var lockLayout by mutableStateOf(false)    // no dragging of icons
+    var autoAdd by mutableStateOf(false)       // newly installed apps go onto the home screen
+    var folderCols by mutableStateOf(4)
 
     fun init(c: Context) {
         p = c.applicationContext.getSharedPreferences("look", Context.MODE_PRIVATE)
@@ -90,7 +94,7 @@ object Look {
         .put("cardStyle", cardStyle).put("cardAlpha", cardAlpha.toDouble()).put("corner", corner).put("accent", accent)
         .put("showClock", showClock).put("showGreeting", showGreeting).put("showModeBar", showModeBar).put("showNow", showNow)
         .put("showSearch", showSearch).put("showDock", showDock).put("showDots", showDots).put("showBadges", showBadges)
-        .put("haptics", haptics)
+        .put("haptics", haptics).put("swipeNotif", swipeNotif).put("lockLayout", lockLayout).put("autoAdd", autoAdd).put("folderCols", folderCols)
 
     fun load(j: JSONObject) {
         font = j.optInt("font", 0).coerceIn(0, fonts.size - 1)
@@ -111,6 +115,8 @@ object Look {
         showSearch = j.optBoolean("showSearch", true); showDock = j.optBoolean("showDock", true)
         showDots = j.optBoolean("showDots", true); showBadges = j.optBoolean("showBadges", true)
         haptics = j.optBoolean("haptics", true)
+        swipeNotif = j.optBoolean("swipeNotif", true); lockLayout = j.optBoolean("lockLayout", false)
+        autoAdd = j.optBoolean("autoAdd", false); folderCols = j.optInt("folderCols", 4).coerceIn(3, 5)
     }
 
     fun save() { p.edit().putString("all", toJson().toString()).apply() }
