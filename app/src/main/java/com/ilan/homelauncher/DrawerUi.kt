@@ -30,6 +30,7 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Call
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Search
@@ -41,6 +42,16 @@ import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -75,14 +86,30 @@ fun DrawerScreen() {
         when (pick) {
             is PickTarget.Fav -> Store.addFav(pick.m, pick.page, key)
             PickTarget.Dock -> if (Store.dock.size < 5) Store.updateDock(Store.dock + key) else Apps.toast(c, "בסרגל יש כבר 5 אפליקציות")
+            is PickTarget.Into -> {   // choosing apps for a folder: tap toggles, the drawer stays open
+                if (key.startsWith("folder:")) return
+                if (Store.folder(pick.folder)?.apps?.contains(key) == true) Store.removeFromFolder(pick.folder, key) else Store.addToFolder(pick.folder, key)
+                return
+            }
             null -> Apps.open(c, key)
         }
         if (pick != null) Ui.home() else { Ui.drawerQuery = "" ; Ui.screen = Screen.HOME }
     }
 
-    Column(Modifier.fillMaxSize().background(GlassStrong).statusBarsPadding().navigationBarsPadding().imePadding()) {
+    var headPull by remember { mutableFloatStateOf(0f) }
+    Column(Modifier.fillMaxSize().background(GlassStrong).statusBarsPadding().navigationBarsPadding().imePadding()
+        .pointerInput(Unit) {
+            // a downward swipe on the top part (search area) closes too
+            detectVerticalDragGestures(onDragStart = { headPull = 0f }) { _, d ->
+                headPull += d; if (headPull > 140f) { headPull = -100000f; Ui.home() }
+            }
+        }) {
         if (pick != null) Text(
-            when (pick) { is PickTarget.Fav -> "בחר מה להוסיף למסך ה${pick.m.title}"; PickTarget.Dock -> "בחר אפליקציה לסרגל התחתון" },
+            when (pick) {
+                is PickTarget.Fav -> "בחר מה להוסיף למסך ה${pick.m.title}"
+                PickTarget.Dock -> "בחר אפליקציה לסרגל התחתון"
+                is PickTarget.Into -> "הקש על אפליקציות כדי להוסיף / להוריד מ\"${Store.folder(pick.folder)?.name ?: ""}\" · ✓ לסיום"
+            },
             color = Accent, fontWeight = FontWeight.Bold, fontSize = 16.sp, modifier = Modifier.padding(start = 18.dp, top = 12.dp))
         if (pick == null) Text("טיפ: לחיצה ארוכה על אפליקציה וגרירה מניחה אותה ישר במסך הבית או בסרגל התחתון",
             color = Soft, fontSize = 12.sp, modifier = Modifier.padding(start = 18.dp, top = 10.dp))
@@ -101,11 +128,26 @@ fun DrawerScreen() {
                     focusedIndicatorColor = Color.Transparent, unfocusedIndicatorColor = Color.Transparent),
                 modifier = Modifier.weight(1f))
             Spacer(Modifier.width(8.dp))
-            RoundBtn(Icons.Default.Close, "סגירה") { Ui.home() }
+            if (pick is PickTarget.Into) RoundBtn(Icons.Default.Check, "סיום", Accent) { Ui.home(); Ui.openFolder = pick.folder }
+            else RoundBtn(Icons.Default.Close, "סגירה") { Ui.home() }
         }
 
         val cols = Store.cols + 1
-        LazyVerticalGrid(GridCells.Fixed(cols), Modifier.fillMaxSize().padding(horizontal = 8.dp)) {
+        // pulling down when the list is already at the top closes the drawer
+        val closeConn = remember {
+            object : NestedScrollConnection {
+                var pull = 0f
+                override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset {
+                    if (source == NestedScrollSource.UserInput) {
+                        pull = if (available.y > 0f) pull + available.y else 0f
+                        if (pull > 140f) { pull = 0f; val f = (Ui.pick as? PickTarget.Into)?.folder; Ui.home(); if (f != null) Ui.openFolder = f }
+                    }
+                    return Offset.Zero
+                }
+                override suspend fun onPostFling(consumed: Velocity, available: Velocity): Velocity { pull = 0f; return Velocity.Zero }
+            }
+        }
+        LazyVerticalGrid(GridCells.Fixed(cols), Modifier.fillMaxSize().nestedScroll(closeConn).padding(horizontal = 8.dp)) {
             fun header(s: String) = item(span = { GridItemSpan(maxLineSpan) }) { SectionTitle(s, Modifier.padding(start = 8.dp)) }
 
             if (ql.isNotEmpty() && pick == null) {
@@ -120,15 +162,15 @@ fun DrawerScreen() {
             }
             if (ql.isEmpty() && mine.isNotEmpty()) {
                 header("האפליקציות שלי")
-                items(mine, key = { "m" + it.key }) { a -> AppIcon(a.key, size = 50.dp, onClick = { chosen(a.key) }, modifier = Modifier.dragSlot(Slot.W, a.key)) }
+                items(mine, key = { "m" + it.key }) { a -> AppIcon(a.key, size = 50.dp, onClick = { chosen(a.key) }, modifier = Modifier.dragSlot(Slot.W, a.key).then(inFolderMark(a.key))) }
             }
             if (foundWeb.isNotEmpty()) {
                 header("האתרים שלי")
-                items(foundWeb, key = { "w" + it.key }) { w -> AppIcon(w.key, size = 50.dp, onClick = { chosen(w.key) }, modifier = Modifier.dragSlot(Slot.W, w.key)) }
+                items(foundWeb, key = { "w" + it.key }) { w -> AppIcon(w.key, size = 50.dp, onClick = { chosen(w.key) }, modifier = Modifier.dragSlot(Slot.W, w.key).then(inFolderMark(w.key))) }
             }
             if (foundApps.isNotEmpty()) {
                 header(if (ql.isEmpty()) "כל האפליקציות" else "אפליקציות")
-                items(foundApps, key = { "a" + it.key }) { a -> AppIcon(a.key, size = 50.dp, onClick = { chosen(a.key) }, modifier = Modifier.dragSlot(Slot.W, a.key)) }
+                items(foundApps, key = { "a" + it.key }) { a -> AppIcon(a.key, size = 50.dp, onClick = { chosen(a.key) }, modifier = Modifier.dragSlot(Slot.W, a.key).then(inFolderMark(a.key))) }
             }
             if (ql.isNotEmpty() && pick == null) item(span = { GridItemSpan(maxLineSpan) }) {
                 Row(Modifier.fillMaxWidth().padding(8.dp).clip(RoundedCornerShape(16.dp)).background(Color(0x22FFFFFF))
@@ -148,6 +190,14 @@ fun DrawerScreen() {
             item(span = { GridItemSpan(maxLineSpan) }) { Spacer(Modifier.size(40.dp)) }
         }
     }
+}
+
+/** Highlights apps that are already in the folder being edited */
+@Composable
+private fun inFolderMark(key: String): Modifier {
+    val p = Ui.pick
+    return if (p is PickTarget.Into && Store.folder(p.folder)?.apps?.contains(key) == true)
+        Modifier.clip(RoundedCornerShape(14.dp)).background(Accent.copy(alpha = 0.35f)) else Modifier
 }
 
 @Composable

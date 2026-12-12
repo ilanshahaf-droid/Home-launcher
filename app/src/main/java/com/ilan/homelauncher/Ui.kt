@@ -4,6 +4,12 @@ import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.Density
+import kotlinx.coroutines.delay
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
@@ -24,6 +30,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.darkColorScheme
@@ -52,9 +59,9 @@ import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
-val Glass = Color(0xB3101826)
-val GlassStrong = Color(0xF00B1220)
-val Accent = Color(0xFF14B8A6)
+val Glass: Color get() = Look.cardColor()
+val GlassStrong: Color get() = Color(0xF00B1220)
+val Accent: Color get() = Look.accentColor
 val Work = Color(0xFF6366F1)
 val Soft = Color(0xFFB6C2D4)
 val textShadow = Shadow(Color(0x99000000), blurRadius = 8f)
@@ -66,24 +73,34 @@ object MenuState { var ctx: MenuCtx? = null }
 
 @Composable
 fun Root(act: MainActivity) {
+    val base = LocalDensity.current
+    // text size and font from the design settings apply everywhere
+    CompositionLocalProvider(LocalDensity provides Density(base.density, base.fontScale * Look.textScale)) {
     MaterialTheme(colorScheme = darkColorScheme(primary = Accent, secondary = Work)) {
+        CompositionLocalProvider(LocalTextStyle provides LocalTextStyle.current.copy(fontFamily = Look.family)) {
         val haptic = LocalHapticFeedback.current
         Drag.haptic = haptic
+        LaunchedEffect(Drag.key) { while (Drag.key != null) { delay(50); Drag.tick() } }
         Box(Modifier.fillMaxSize().pointerInput(Unit) { dragGestures() }) {
             AnimatedContent(targetState = Ui.screen, label = "screen", transitionSpec = {
                 if (targetState == Screen.DRAWER) (slideInVertically { it / 6 } + fadeIn()) togetherWith fadeOut()
+                else if (initialState == Screen.DRAWER && targetState == Screen.HOME) fadeIn() togetherWith (slideOutVertically { it / 6 } + fadeOut())
                 else fadeIn() togetherWith fadeOut()
             }) { s ->
                 when (s) {
                     Screen.HOME -> HomeScreen(act)
                     Screen.DRAWER -> DrawerScreen()
                     Screen.SETTINGS -> SettingsScreen()
+                    Screen.DESIGN -> DesignScreen()
                     Screen.PICK_WIDGET -> WidgetPicker(act)
                 }
             }
             DragOverlay()
+            if (Ui.openFolder != null) FolderDialog()
             if (Ui.menuFor != null) AppMenu()
         }
+        }
+    }
     }
 }
 
@@ -112,28 +129,50 @@ fun AppIcon(key: String, size: Dp = 54.dp, label: Boolean = true, from: PickTarg
         .padding(vertical = 6.dp, horizontal = 2.dp),
         horizontalAlignment = Alignment.CenterHorizontally) {
         Box {
-            if (t.web && t.iconRes != 0) {
-                Image(painterResource(t.iconRes), t.label, Modifier.size(size).shadow(4.dp, RoundedCornerShape(size * 0.28f))
-                    .clip(RoundedCornerShape(size * 0.28f)))
-            } else if (t.web) {
-                Box(Modifier.size(size).shadow(4.dp, RoundedCornerShape(size * 0.3f)).clip(RoundedCornerShape(size * 0.3f))
+            val webShape = if (Look.shape == 0) RoundedCornerShape(size * 0.28f) else Look.iconShape(size)
+            when {
+                t.folder != null -> Box(Modifier.size(size).shadow(4.dp, webShape).clip(webShape)
+                    .background(t.color.copy(alpha = 0.55f)).padding(size * 0.12f)) {
+                    // 2×2 preview of the apps inside
+                    Column(verticalArrangement = Arrangement.spacedBy(size * 0.06f)) {
+                        t.folder.apps.take(4).chunked(2).forEach { row ->
+                            androidx.compose.foundation.layout.Row(horizontalArrangement = Arrangement.spacedBy(size * 0.06f)) {
+                                row.forEach { MiniIcon(it, size * 0.35f) }
+                            }
+                        }
+                    }
+                }
+                t.web && t.iconRes != 0 -> Image(painterResource(t.iconRes), t.label, Modifier.size(size).shadow(4.dp, webShape).clip(webShape))
+                t.web -> Box(Modifier.size(size).shadow(4.dp, webShape).clip(webShape)
                     .background(Brush.linearGradient(listOf(t.color, t.color.copy(alpha = 0.75f)))),
                     contentAlignment = Alignment.Center) {
                     Text(t.label.take(2), color = Color.White, fontWeight = FontWeight.Bold, fontSize = (size.value * 0.34f).sp)
                 }
-            } else {
-                val bmp = rememberIcon(key)
-                if (bmp != null) Image(bmp, t.label, Modifier.size(size))
-                else Box(Modifier.size(size).clip(RoundedCornerShape(size * 0.3f)).background(Color(0x33FFFFFF)))
+                else -> {
+                    val bmp = rememberIcon(key)
+                    if (bmp != null) Image(bmp, t.label, Modifier.size(size).clip(Look.iconShape(size)))
+                    else Box(Modifier.size(size).clip(RoundedCornerShape(size * 0.3f)).background(Color(0x33FFFFFF)))
+                }
             }
-            if (hasUpdate) Box(Modifier.align(Alignment.TopStart).offset((-2).dp, (-2).dp).size(14.dp)
+            if (hasUpdate && Look.showBadges) Box(Modifier.align(Alignment.TopStart).offset((-2).dp, (-2).dp).size(14.dp)
                 .clip(CircleShape).background(Color(0xFFF97316)))
         }
         if (label) {
             Spacer(Modifier.height(4.dp))
             Text(t.label, color = Color.White, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                textAlign = TextAlign.Center, style = TextStyle(shadow = textShadow), modifier = Modifier.width(size + 18.dp))
+                textAlign = TextAlign.Center, style = LocalTextStyle.current.copy(shadow = textShadow), modifier = Modifier.width(size + 18.dp))
         }
+    }
+}
+
+/** Small icon used inside a folder tile */
+@Composable
+fun MiniIcon(key: String, size: Dp) {
+    val t = Apps.tile(key) ?: return
+    when {
+        t.web && t.iconRes != 0 -> Image(painterResource(t.iconRes), null, Modifier.size(size).clip(RoundedCornerShape(size * 0.28f)))
+        t.web -> Box(Modifier.size(size).clip(RoundedCornerShape(size * 0.28f)).background(t.color))
+        else -> { val b = rememberIcon(key); if (b != null) Image(b, null, Modifier.size(size)) else Spacer(Modifier.size(size)) }
     }
 }
 
@@ -156,6 +195,16 @@ fun AppMenu() {
         if (from.page > 0) item("⇥  העברה לדף הקודם") { Store.moveToPage(from.m, from.page, from.page - 1, key) }
         if (from.page < count - 1) item("⇤  העברה לדף הבא") { Store.moveToPage(from.m, from.page, from.page + 1, key) }
         item("✕  הסרה מהמסך") { Store.removeFav(from.m, from.page, key) }
+        if (!key.startsWith("folder:")) {
+            item("📁  תיקייה חדשה עם האפליקציה הזו") { Ui.openFolder = Store.makeFolderAt(from.m, from.page, key) }
+            Store.allApps(from.m).filter { it.startsWith("folder:") }.forEach { fk ->
+                item("📁  העברה לתיקייה \"${Store.folder(fk)?.name ?: ""}\"") { Store.removeFav(from.m, from.page, key); Store.addToFolder(fk, key) }
+            }
+        }
+    }
+    if (key.startsWith("folder:")) {
+        item("✎  שינוי שם, צבע ותוכן") { Ui.openFolder = key }
+        item("⇱  פירוק התיקייה") { Store.ungroup(Store.mode(), key) }
     }
     for (m in Mode.entries) if (key !in Store.allApps(m))
         item("＋  הוספה למסך ה${m.title}") { Store.addFav(m, 0, key) }

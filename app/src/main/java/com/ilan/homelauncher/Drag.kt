@@ -87,6 +87,11 @@ object Drag {
     var work by mutableStateOf(mapOf<Int, List<String>>())
     var dock by mutableStateOf(listOf<String>())
     var source: Slot? = null
+    var mergeKey by mutableStateOf<String?>(null)     // icon under the finger's center → drop makes a folder
+    // a reorder waits until the finger rests on a spot for a moment (so you can pass over icons, or aim at one to make a folder)
+    private var pendingSig = ""
+    private var pendingAt = 0L
+    private var pendingAct: (() -> Unit)? = null
     private var start = Offset.Zero
     private var moved = false
     private var pagesBefore = 0
@@ -110,11 +115,21 @@ object Drag {
 
     fun hit(p: Offset): Entry? = if (Ui.menuFor != null) null else icons.values.firstOrNull { it.rect.contains(p) && usable(it.slot) }
 
-    private fun buzz(t: HapticFeedbackType = HapticFeedbackType.TextHandleMove) = haptic?.performHapticFeedback(t)
+    private fun buzz(t: HapticFeedbackType = HapticFeedbackType.TextHandleMove) { if (Look.haptics) haptic?.performHapticFeedback(t) }
+
+    private fun propose(sig: String, act: () -> Unit) {
+        if (sig != pendingSig) { pendingSig = sig; pendingAt = System.currentTimeMillis(); pendingAct = act }
+    }
+    private fun clearPending() { pendingSig = ""; pendingAct = null }
+    /** Called every ~50ms while dragging */
+    fun tick() {
+        val a = pendingAct ?: return
+        if (System.currentTimeMillis() - pendingAt >= 170) { clearPending(); a() }
+    }
 
     fun begin(e: Entry, finger: Offset) {
         key = e.key; source = e.slot; pos = finger; start = finger; moved = false
-        overRemove = false; edge = 0
+        overRemove = false; edge = 0; mergeKey = null; clearPending()
         if (e.slot != Slot.W) activate()
     }
 
@@ -135,13 +150,14 @@ object Drag {
         val k = key ?: return
         overRemove = source != Slot.W && removeRect.contains(finger)
         edge = 0
-        if (overRemove) return
+        if (overRemove) { mergeKey = null; clearPending(); return }
         when {
-            dockRect.contains(finger) -> hoverDock(k, finger)
+            dockRect.contains(finger) -> { mergeKey = null; hoverDock(k, finger) }
             pagerRect.contains(finger) -> {
                 edge = when { finger.x < pagerRect.left + edgePx -> -1; finger.x > pagerRect.right - edgePx -> 1; else -> 0 }
-                if (edge == 0) hoverPage(k, finger)
+                if (edge == 0) hoverPage(k, finger) else { mergeKey = null; clearPending() }
             }
+            else -> { mergeKey = null; clearPending() }
         }
     }
 
@@ -164,39 +180,56 @@ object Drag {
         val page = currentPage()
         val list = work[page] ?: emptyList()
         val near = nearest(Slot.P(mode, page), list, finger, 20f)
+        if (near != null && near.key != k && !k.startsWith("folder:") &&
+            near.rect.deflate(near.rect.width * 0.27f).contains(finger)) {
+            // aiming at the middle of another icon: drop = folder
+            if (mergeKey != near.key) { mergeKey = near.key; buzz() }
+            clearPending(); return
+        }
+        mergeKey = null
         if (near != null) {
-            if (near.key == k) return
-            val idx = list.indexOf(near.key)
-            takeOut(k)
-            val l = (work[page] ?: emptyList()).toMutableList(); l.add(idx.coerceIn(0, l.size), k)
-            work = work + (page to l); buzz()
+            if (near.key == k) { clearPending(); return }
+            val target = near.key
+            propose("p$page:$target") {
+                val idx = (work[page] ?: emptyList()).indexOf(target)
+                if (idx >= 0) {
+                    takeOut(k)
+                    val l = (work[page] ?: emptyList()).toMutableList(); l.add(idx.coerceIn(0, l.size), k)
+                    work = work + (page to l); buzz()
+                }
+            }
         } else if (k !in list) {
             // empty space on the page: put it at the end
-            takeOut(k)
-            work = work + (page to (work[page] ?: emptyList()) + k); buzz()
-        }
+            propose("pend$page") {
+                takeOut(k)
+                work = work + (page to (work[page] ?: emptyList()) + k); buzz()
+            }
+        } else clearPending()
     }
 
     private fun hoverDock(k: String, finger: Offset) {
         val near = nearest(Slot.D, dock, finger, 40f)
-        if (near != null && near.key == k) return
-        if (k in dock) {
-            if (near == null) return
-            val idx = dock.indexOf(near.key)
-            dock = (dock - k).toMutableList().also { it.add(idx.coerceIn(0, it.size), k) }; buzz(); return
-        }
-        if (dock.size < 5) {
-            val idx = if (near == null) dock.size else dock.indexOf(near.key)
-            takeOut(k)
-            dock = dock.toMutableList().also { it.add(idx.coerceIn(0, it.size), k) }; buzz()
-        } else if (near != null) {
-            // dock is full: swap with the icon under the finger, which goes to where the dragged one was
-            val at = takeOut(k)
-            val x = near.key; val idx = dock.indexOf(x)
-            dock = dock.toMutableList().also { it[idx] = k }
-            val (pg, pi) = at ?: (currentPage() to (work[currentPage()]?.size ?: 0))
-            val l = (work[pg] ?: emptyList()).toMutableList(); l.add(pi.coerceIn(0, l.size), x)
-            work = work + (pg to l); buzz()
+        if (near != null && near.key == k) { clearPending(); return }
+        val target = near?.key
+        propose("d:$target") {
+            if (k in dock) {
+                if (target != null) {
+                    val idx = dock.indexOf(target)
+                    if (idx >= 0) { dock = (dock - k).toMutableList().also { it.add(idx.coerceIn(0, it.size), k) }; buzz() }
+                }
+            } else if (dock.size < 5) {
+                val idx = if (target == null) dock.size else dock.indexOf(target).coerceAtLeast(0)
+                takeOut(k)
+                dock = dock.toMutableList().also { it.add(idx.coerceIn(0, it.size), k) }; buzz()
+            } else if (target != null && target in dock) {
+                // dock is full: swap with the icon under the finger, which goes to where the dragged one was
+                val at = takeOut(k)
+                val idx = dock.indexOf(target)
+                dock = dock.toMutableList().also { it[idx] = k }
+                val (pg, pi) = at ?: (currentPage() to (work[currentPage()]?.size ?: 0))
+                val l = (work[pg] ?: emptyList()).toMutableList(); l.add(pi.coerceIn(0, l.size), target)
+                work = work + (pg to l); buzz()
+            }
         }
     }
 
@@ -223,8 +256,19 @@ object Drag {
             reset(); MenuState.ctx = MenuCtx(k, from); Ui.menuFor = k; return
         }
         if (!active) return reset()
+        pendingAct?.let { clearPending(); it() }   // a reorder that was about to happen
+        val m = mergeKey
+        if (m != null && !overRemove) {
+            takeOut(k)
+            if (m.startsWith("folder:")) Store.addToFolder(m, k)
+            else {
+                val fk = Store.newFolder(listOf(m, k))
+                work = work.mapValues { (_, l) -> l.map { if (it == m) fk else it } }
+                dock = dock.map { if (it == m) fk else it }
+            }
+        }
         if (overRemove) takeOut(k)
-        else if (work.values.none { k in it } && k !in dock) {
+        else if (m == null && work.values.none { k in it } && k !in dock) {
             // dropped from the drawer on nothing in particular: end of the current page
             val p = currentPage(); work = work + (p to (work[p] ?: emptyList()) + k)
         }
@@ -241,7 +285,7 @@ object Drag {
         reset()
     }
 
-    fun reset() { key = null; active = false; overRemove = false; edge = 0; source = null }
+    fun reset() { key = null; active = false; overRemove = false; edge = 0; source = null; mergeKey = null; clearPending() }
 }
 
 /** The single gesture loop that runs above everything (installed on the root) */
@@ -268,9 +312,9 @@ suspend fun PointerInputScope.dragGestures() {
         }
         if (r != null) return@awaitEachGesture
         if (onIcon == null) {   // long press on an empty spot of the page: edit mode
-            Drag.haptic?.performHapticFeedback(HapticFeedbackType.LongPress); Ui.edit = true; return@awaitEachGesture
+            if (Look.haptics) Drag.haptic?.performHapticFeedback(HapticFeedbackType.LongPress); Ui.edit = true; return@awaitEachGesture
         }
-        Drag.haptic?.performHapticFeedback(HapticFeedbackType.LongPress)
+        if (Look.haptics) Drag.haptic?.performHapticFeedback(HapticFeedbackType.LongPress)
         Drag.begin(onIcon, down.position)
         try {
             while (true) {
@@ -310,9 +354,13 @@ fun IconGrid(keys: List<String>, cols: Int, slot: Slot, iconSize: Dp, label: Boo
     Layout(modifier = modifier, content = {
         keys.forEach { k ->
             key(k) {
-                Box(Modifier.animatePlacement().dragSlot(slot, k).graphicsLayer { alpha = if (Drag.isLifted(k)) 0f else 1f },
+                val merge = Drag.mergeKey == k
+                val sc by animateFloatAsState(if (merge) 1.18f else 1f, label = "merge")
+                Box(Modifier.animatePlacement().dragSlot(slot, k)
+                    .graphicsLayer { alpha = if (Drag.isLifted(k)) 0f else 1f; scaleX = sc; scaleY = sc },
                     contentAlignment = Alignment.Center) {
-                    AppIcon(k, size = iconSize, label = label)
+                    if (merge) Box(Modifier.matchParentSize().clip(RoundedCornerShape(18.dp)).background(Look.accentColor.copy(alpha = 0.35f)))
+                    AppIcon(k, size = iconSize, label = label && Look.labels)
                 }
             }
         }
@@ -337,7 +385,8 @@ fun DragOverlay() {
             .onGloballyPositioned { Drag.removeRect = it.boundsInRoot() }
             .clip(RoundedCornerShape(26.dp)).background(Color(0xFFDC2626).copy(alpha = bg)),
             contentAlignment = Alignment.Center) {
-            Text(if (Drag.overRemove) "שחרר להסרה מהמסך" else "✕  גרור לכאן להסרה מהמסך", color = Color.White, fontSize = 15.sp)
+            Text(if (Drag.overRemove) "שחרר להסרה מהמסך" else if (Drag.mergeKey != null) "שחרר ליצירת תיקייה 📁" else "✕  גרור לכאן להסרה מהמסך",
+                color = Color.White, fontSize = 15.sp)
         }
     }
     val size = 58.dp

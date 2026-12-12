@@ -29,7 +29,7 @@ data class AppEntry(val key: String, val pkg: String, val cls: String, val label
 data class WebApp(val path: String, val name: String, val color: Long, val icon: Int = 0) { val key get() = "web:$path" }
 
 /** What a tile on screen shows */
-data class Tile(val key: String, val label: String, val pkg: String?, val color: Color, val web: Boolean, val iconRes: Int = 0)
+data class Tile(val key: String, val label: String, val pkg: String?, val color: Color, val web: Boolean, val iconRes: Int = 0, val folder: Folder? = null)
 
 object Apps {
     const val GH = "https://ilanshahaf-droid.github.io/"
@@ -117,7 +117,10 @@ object Apps {
         Store.seeded = true; Store.save()
     }
 
+    val folderColors = listOf(0xFF64748B, 0xFF6366F1, 0xFF14B8A6, 0xFFF97316, 0xFFEC4899, 0xFF22C55E, 0xFFEAB308, 0xFF3B82F6)
+
     fun tile(key: String): Tile? = when {
+        key.startsWith("folder:") -> Store.folder(key)?.let { Tile(key, it.name, null, Color(folderColors[it.color.coerceIn(0, folderColors.size - 1)]), false, folder = it) }
         key.startsWith("web:") -> webByKey[key]?.let { Tile(key, it.name, null, Color(it.color), true, it.icon) }
         else -> all.firstOrNull { it.key == key }?.let { Tile(key, it.label, it.pkg, Color(0xFF334155), false) }
     }
@@ -133,6 +136,7 @@ object Apps {
     }
 
     fun open(c: Context, key: String) {
+        if (key.startsWith("folder:")) { Ui.openFolder = key; return }
         try {
             if (key.startsWith("web:")) {
                 val w = webByKey[key] ?: return

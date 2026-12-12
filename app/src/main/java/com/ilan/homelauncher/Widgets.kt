@@ -80,10 +80,18 @@ object Widgets {
     }
 
     /** Frees widget ids that are no longer on any page */
-    fun release(ids: List<Int>) = ids.filter { !Store.widgetInUse(it) }.forEach { runCatching { host.deleteAppWidgetId(it) } }
+    fun release(ids: List<Int>) = ids.filter { it > 0 && !Store.widgetInUse(it) }.forEach { runCatching { host.deleteAppWidgetId(it) } }
 
     /** The widgets of Ilan's own apps (סדר יום, אנשי הקשר, פסק זמן, הבלוטות'…) */
     fun mine(c: Context) = providers(c).filter { it.provider.packageName.startsWith("com.ilan.") }
+
+    /** The launcher's own widgets */
+    val builtins = listOf("clock" to "שעון ותאריך גדולים", "agenda" to "הלו״ז – רשימה מלאה", "battery" to "סוללה ואחסון", "note" to "פתק מהיר")
+    fun addBuiltin(kind: String, m: Mode, page: Int) {
+        val id = -((System.currentTimeMillis() % 1_000_000_000L).toInt() + 1)
+        val h = when (kind) { "clock" -> 150; "agenda" -> 230; "battery" -> 110; else -> 160 }
+        Store.addWidget(m, page, WidgetRef(id, h, kind, card = true))
+    }
 
     fun sizeOptions(wDp: Int, hDp: Int) = Bundle().apply {
         putInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH, wDp)

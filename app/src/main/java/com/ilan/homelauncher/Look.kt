@@ -1,0 +1,154 @@
+package com.ilan.homelauncher
+
+import android.content.Context
+import android.content.SharedPreferences
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.RectangleShape
+import androidx.compose.ui.text.ExperimentalTextApi
+import androidx.compose.ui.text.font.Font
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontVariation
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import org.json.JSONObject
+
+data class FontChoice(val name: String, val family: FontFamily)
+
+/** All the design settings ("עיצוב"), kept apart from the layout so they can be reset on their own */
+object Look {
+    private lateinit var p: SharedPreferences
+
+    // ---------- choices ----------
+    @OptIn(ExperimentalTextApi::class)
+    private fun variable(res: Int) = FontFamily(listOf(300, 400, 500, 600, 700).map { w ->
+        Font(res, FontWeight(w), variationSettings = FontVariation.Settings(FontVariation.weight(w)))
+    })
+    val fonts = listOf(
+        FontChoice("ברירת מחדל", FontFamily.Default),
+        FontChoice("היבו", variable(R.font.heebo)),
+        FontChoice("רוביק", variable(R.font.rubik)),
+        FontChoice("אסיסטנט", variable(R.font.assistant)),
+        FontChoice("ורלה עגול", FontFamily(Font(R.font.varela_round))),
+        FontChoice("סקולר", FontFamily(Font(R.font.secular_one))),
+        FontChoice("סואץ", FontFamily(Font(R.font.suez_one))),
+        FontChoice("פרנק רוהל", variable(R.font.frank_ruhl)),
+    )
+    val accents = listOf(0xFF14B8A6, 0xFF6366F1, 0xFF3B82F6, 0xFFEC4899, 0xFFF97316, 0xFFEAB308, 0xFF22C55E, 0xFFA855F7, 0xFFEF4444, 0xFF94A3B8)
+    val solids = listOf(0xFF0B1220, 0xFF111827, 0xFF1E1B4B, 0xFF0F3D3E, 0xFF3B0A2A, 0xFF1C1917, 0xFF052E16, 0xFF000000)
+    val gradients = listOf(
+        listOf(0xFF1E3A5F, 0xFF3B2F63, 0xFF0F766E),   // לילה
+        listOf(0xFF0F172A, 0xFF1D4ED8, 0xFF06B6D4),   // אוקיינוס
+        listOf(0xFF3B0764, 0xFFBE185D, 0xFFF97316),   // שקיעה
+        listOf(0xFF052E16, 0xFF15803D, 0xFF65A30D),   // יער
+        listOf(0xFF111827, 0xFF374151, 0xFF6B7280),   // גרפיט
+        listOf(0xFF2E1065, 0xFF7C3AED, 0xFFDB2777),   // סגול
+    )
+    val gradientNames = listOf("לילה", "אוקיינוס", "שקיעה", "יער", "גרפיט", "סגול")
+    val cardStyles = listOf("זכוכית כהה", "אטום", "בגוון ההדגשה", "שקוף")
+    val shapes = listOf("מקורי", "עיגול", "ריבוע מעוגל", "ריבוע רך")
+
+    // ---------- state ----------
+    var font by mutableStateOf(0)
+    var textScale by mutableStateOf(1f)
+    var iconSize by mutableStateOf(54)
+    var shape by mutableStateOf(0)
+    var labels by mutableStateOf(true)
+    var bgMode by mutableStateOf(0)          // 0 wallpaper, 1 solid, 2 gradient
+    var bgDim by mutableStateOf(0.2f)
+    var bgSolid by mutableStateOf(0)
+    var bgGradient by mutableStateOf(0)
+    var cardStyle by mutableStateOf(0)
+    var cardAlpha by mutableStateOf(0.7f)
+    var corner by mutableStateOf(20)
+    var accent by mutableStateOf(0)
+    var showClock by mutableStateOf(true)
+    var showGreeting by mutableStateOf(true)
+    var showModeBar by mutableStateOf(true)
+    var showNow by mutableStateOf(true)
+    var showSearch by mutableStateOf(true)
+    var showDock by mutableStateOf(true)
+    var showDots by mutableStateOf(true)
+    var showBadges by mutableStateOf(true)
+    var haptics by mutableStateOf(true)
+
+    fun init(c: Context) {
+        p = c.applicationContext.getSharedPreferences("look", Context.MODE_PRIVATE)
+        load(JSONObject(p.getString("all", "{}") ?: "{}"))
+    }
+
+    fun toJson(): JSONObject = JSONObject()
+        .put("font", font).put("textScale", textScale.toDouble()).put("iconSize", iconSize).put("shape", shape).put("labels", labels)
+        .put("bgMode", bgMode).put("bgDim", bgDim.toDouble()).put("bgSolid", bgSolid).put("bgGradient", bgGradient)
+        .put("cardStyle", cardStyle).put("cardAlpha", cardAlpha.toDouble()).put("corner", corner).put("accent", accent)
+        .put("showClock", showClock).put("showGreeting", showGreeting).put("showModeBar", showModeBar).put("showNow", showNow)
+        .put("showSearch", showSearch).put("showDock", showDock).put("showDots", showDots).put("showBadges", showBadges)
+        .put("haptics", haptics)
+
+    fun load(j: JSONObject) {
+        font = j.optInt("font", 0).coerceIn(0, fonts.size - 1)
+        textScale = j.optDouble("textScale", 1.0).toFloat().coerceIn(0.8f, 1.4f)
+        iconSize = j.optInt("iconSize", 54).coerceIn(40, 72)
+        shape = j.optInt("shape", 0).coerceIn(0, shapes.size - 1)
+        labels = j.optBoolean("labels", true)
+        bgMode = j.optInt("bgMode", 0).coerceIn(0, 2)
+        bgDim = j.optDouble("bgDim", 0.2).toFloat().coerceIn(0f, 0.85f)
+        bgSolid = j.optInt("bgSolid", 0).coerceIn(0, solids.size - 1)
+        bgGradient = j.optInt("bgGradient", 0).coerceIn(0, gradients.size - 1)
+        cardStyle = j.optInt("cardStyle", 0).coerceIn(0, cardStyles.size - 1)
+        cardAlpha = j.optDouble("cardAlpha", 0.7).toFloat().coerceIn(0.15f, 1f)
+        corner = j.optInt("corner", 20).coerceIn(0, 36)
+        accent = j.optInt("accent", 0).coerceIn(0, accents.size - 1)
+        showClock = j.optBoolean("showClock", true); showGreeting = j.optBoolean("showGreeting", true)
+        showModeBar = j.optBoolean("showModeBar", true); showNow = j.optBoolean("showNow", true)
+        showSearch = j.optBoolean("showSearch", true); showDock = j.optBoolean("showDock", true)
+        showDots = j.optBoolean("showDots", true); showBadges = j.optBoolean("showBadges", true)
+        haptics = j.optBoolean("haptics", true)
+    }
+
+    fun save() { p.edit().putString("all", toJson().toString()).apply() }
+    fun reset() { load(JSONObject()); save() }
+
+    /** Ready-made looks */
+    val presets = listOf(
+        "קלאסי" to { reset() },
+        "לילה" to { reset(); bgMode = 2; bgGradient = 0; accent = 1; font = 1; save() },
+        "אוקיינוס" to { reset(); bgMode = 2; bgGradient = 1; accent = 2; font = 3; corner = 28; save() },
+        "שקיעה" to { reset(); bgMode = 2; bgGradient = 2; accent = 4; font = 2; cardStyle = 2; save() },
+        "מינימלי" to { reset(); cardStyle = 3; labels = false; showGreeting = false; showNow = false; shape = 1; font = 1; save() },
+        "גדול וברור" to { reset(); textScale = 1.25f; iconSize = 64; cardAlpha = 0.85f; font = 3; save() },
+    )
+
+    // ---------- derived values used by the UI ----------
+    val family get() = fonts[font].family
+    val accentColor get() = Color(accents[accent])
+    val radius: Dp get() = corner.dp
+    val cardShape get() = RoundedCornerShape(corner.dp)
+    fun cardColor(extra: Float = 0f): Color = when (cardStyle) {
+        1 -> Color(0xFF151C2A).copy(alpha = (cardAlpha + 0.25f + extra).coerceAtMost(1f))
+        2 -> lerpColor(Color(0xFF0B1220), accentColor, 0.28f).copy(alpha = (cardAlpha + extra).coerceAtMost(1f))
+        3 -> Color(0xFF000000).copy(alpha = (0.08f + extra).coerceAtMost(1f))
+        else -> Color(0xFF101826).copy(alpha = (cardAlpha + extra).coerceAtMost(1f))
+    }
+    fun iconShape(size: Dp): Shape = when (shape) {
+        1 -> CircleShape
+        2 -> RoundedCornerShape(size * 0.24f)
+        3 -> RoundedCornerShape(size * 0.38f)
+        else -> RectangleShape
+    }
+    fun background(): Brush = when (bgMode) {
+        1 -> Brush.verticalGradient(listOf(Color(solids[bgSolid]), Color(solids[bgSolid])))
+        2 -> Brush.linearGradient(gradients[bgGradient].map { Color(it) })
+        else -> Brush.verticalGradient(listOf(Color.Black.copy(alpha = bgDim), Color.Black.copy(alpha = bgDim)))
+    }
+
+    private fun lerpColor(a: Color, b: Color, t: Float) =
+        Color(a.red + (b.red - a.red) * t, a.green + (b.green - a.green) * t, a.blue + (b.blue - a.blue) * t, 1f)
+}

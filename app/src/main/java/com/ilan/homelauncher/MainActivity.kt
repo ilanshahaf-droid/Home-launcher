@@ -15,10 +15,14 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.LayoutDirection
 
-enum class Screen { HOME, DRAWER, SETTINGS, PICK_WIDGET }
+enum class Screen { HOME, DRAWER, SETTINGS, DESIGN, PICK_WIDGET }
 
 /** Where an app picked in the drawer goes */
-sealed class PickTarget { data class Fav(val m: Mode, val page: Int) : PickTarget(); data object Dock : PickTarget() }
+sealed class PickTarget {
+    data class Fav(val m: Mode, val page: Int) : PickTarget()
+    data object Dock : PickTarget()
+    data class Into(val folder: String) : PickTarget()
+}
 
 object Ui {
     var screen by mutableStateOf(Screen.HOME)
@@ -30,6 +34,7 @@ object Ui {
     var homePressed by mutableIntStateOf(0)          // bumps when Home is pressed while we are in front
     var resumed by mutableIntStateOf(0)              // bumps on every resume (refresh calendar etc.)
     var drawerQuery by mutableStateOf("")
+    var openFolder by mutableStateOf<String?>(null)  // folder key shown as a popup
 
     fun home() { screen = Screen.HOME; pick = null; menuFor = null; drawerQuery = "" }
 }
@@ -39,6 +44,7 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         Store.init(this)
+        Look.init(this)
         Widgets.init(this)
         Apps.load(this)
 
@@ -46,6 +52,7 @@ class MainActivity : ComponentActivity() {
             override fun handleOnBackPressed() {
                 when {
                     Ui.menuFor != null -> Ui.menuFor = null
+                    Ui.openFolder != null -> Ui.openFolder = null
                     Ui.screen != Screen.HOME -> Ui.home()
                     Ui.edit -> Ui.edit = false
                     // on the home screen Back does nothing, like every launcher
@@ -77,7 +84,7 @@ class MainActivity : ComponentActivity() {
         super.onNewIntent(intent)
         // Home pressed while the launcher is already showing: go back to the main screen
         if (intent.hasCategory(Intent.CATEGORY_HOME)) {
-            Ui.home(); Ui.edit = false; Ui.homePressed++
+            Ui.home(); Ui.edit = false; Ui.openFolder = null; Ui.homePressed++
         }
     }
 

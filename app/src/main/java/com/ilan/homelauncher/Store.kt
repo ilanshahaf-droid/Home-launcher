@@ -17,8 +17,15 @@ enum class Mode(val key: String, val title: String) {
 /** A work-time rule: day = Calendar.SUNDAY..SATURDAY, from/to = minutes after midnight */
 data class Rule(val day: Int, val from: Int, val to: Int, val label: String)
 
-/** A widget placed on a mode screen. h = height in dp */
-data class WidgetRef(val id: Int, val h: Int)
+/**
+ * A widget placed on a page. h = height in dp.
+ * kind "" = a real Android widget (id from AppWidgetHost); otherwise a built-in one ("clock", "agenda", "battery", "note") with a negative id.
+ * card = draw a card behind it.
+ */
+data class WidgetRef(val id: Int, val h: Int, val kind: String = "", val card: Boolean = false)
+
+/** An app folder; it sits on a page as the key "folder:<id>" */
+data class Folder(val name: String, val apps: List<String>, val color: Int = 0)
 
 /** One swipeable page of a mode screen */
 data class Page(val apps: List<String> = emptyList(), val widgets: List<WidgetRef> = emptyList())
@@ -41,6 +48,8 @@ object Store {
     var manualMode by mutableStateOf<Mode?>(null)
     var manualUntil by mutableStateOf(0L)
     var seeded by mutableStateOf(false)
+    var folders by mutableStateOf(mapOf<String, Folder>())
+    var notes by mutableStateOf(mapOf<Int, String>())
 
     val defaultRules = listOf(
         Rule(Calendar.MONDAY, 16 * 60, 19 * 60, "ק.ש.ר · מערך הפרחים"),
@@ -60,7 +69,7 @@ object Store {
             pages.forEach { (m, l) ->
                 put(m.key, JSONArray(l.map { pg ->
                     JSONObject().put("apps", JSONArray(pg.apps))
-                        .put("widgets", JSONArray(pg.widgets.map { JSONObject().put("id", it.id).put("h", it.h) }))
+                        .put("widgets", JSONArray(pg.widgets.map { JSONObject().put("id", it.id).put("h", it.h).put("kind", it.kind).put("card", it.card) }))
                 }))
             }
         })
@@ -73,13 +82,16 @@ object Store {
         put("manualMode", manualMode?.key ?: "")
         put("manualUntil", manualUntil)
         put("seeded", seeded)
+        put("folders", JSONObject().apply { folders.forEach { (id, f) ->
+            put(id, JSONObject().put("name", f.name).put("apps", JSONArray(f.apps)).put("color", f.color)) } })
+        put("notes", JSONObject().apply { notes.forEach { (id, t) -> put(id.toString(), t) } })
     }
 
     private fun strs(a: JSONArray?) = if (a == null) emptyList() else (0 until a.length()).map { a.optString(it) }.filter { it.isNotBlank() }
 
     fun load(j: JSONObject, keepWidgets: Boolean = false) {
         fun widgetsOf(a: JSONArray?) = if (a == null) emptyList() else (0 until a.length()).mapNotNull { i ->
-            a.optJSONObject(i)?.let { WidgetRef(it.optInt("id"), it.optInt("h", 160)) }
+            a.optJSONObject(i)?.let { WidgetRef(it.optInt("id"), it.optInt("h", 160), it.optString("kind", ""), it.optBoolean("card", false)) }
         }
         val old = pages
         val loaded = Mode.entries.associateWith { m ->
@@ -107,6 +119,10 @@ object Store {
         manualMode = j.optString("manualMode").takeIf { it.isNotBlank() }?.let { Mode.of(it) }
         manualUntil = j.optLong("manualUntil", 0)
         seeded = j.optBoolean("seeded", false)
+        folders = j.optJSONObject("folders")?.let { fj ->
+            fj.keys().asSequence().associateWith { id -> fj.getJSONObject(id).let { Folder(it.optString("name", "תיקייה"), strs(it.optJSONArray("apps")), it.optInt("color", 0)) } }
+        } ?: emptyMap()
+        notes = j.optJSONObject("notes")?.let { nj -> nj.keys().asSequence().mapNotNull { k -> k.toIntOrNull()?.let { it to nj.optString(k) } }.toMap() } ?: emptyMap()
     }
 
     fun save() { p.edit().putString("all", toJson().toString()).apply() }
@@ -157,6 +173,42 @@ object Store {
         val l = pg.widgets.toMutableList(); val a = l.indexOfFirst { it.id == id }; val b = a + by
         if (a < 0 || b !in l.indices) pg else { val w = l.removeAt(a); l.add(b, w); pg.copy(widgets = l) }
     }
+    fun toggleWidgetCard(m: Mode, i: Int, id: Int) = editPage(m, i) {
+        it.copy(widgets = it.widgets.map { w -> if (w.id == id) w.copy(card = !w.card) else w })
+    }
+    fun setNote(id: Int, t: String) { notes = notes + (id to t); save() }
+
+    // ---------- folders ----------
+    fun folderId(key: String) = key.removePrefix("folder:")
+    fun folder(key: String) = folders[folderId(key)]
+    fun setFolder(id: String, f: Folder) { folders = folders + (id to f); save() }
+    /** New folder with these apps; returns its key */
+    fun newFolder(apps: List<String>, name: String = "תיקייה"): String {
+        val id = "f" + System.currentTimeMillis().toString(36)
+        setFolder(id, Folder(name, apps.distinct())); return "folder:$id"
+    }
+    fun addToFolder(fkey: String, app: String) { val f = folder(fkey) ?: return; setFolder(folderId(fkey), f.copy(apps = (f.apps + app).distinct())) }
+    fun removeFromFolder(fkey: String, app: String) { val f = folder(fkey) ?: return; setFolder(folderId(fkey), f.copy(apps = f.apps - app)) }
+    /** Where a key sits on the pages of a mode: (page, index) */
+    fun find(m: Mode, key: String): Pair<Int, Int>? {
+        pagesOf(m).forEachIndexed { i, p -> val x = p.apps.indexOf(key); if (x >= 0) return i to x }
+        return null
+    }
+    /** Replaces an app on its page by a new folder that holds it (and others) */
+    fun makeFolderAt(m: Mode, page: Int, app: String, others: List<String> = emptyList()): String {
+        val fk = newFolder(listOf(app) + others)
+        editPage(m, page) { pg -> pg.copy(apps = pg.apps.map { if (it == app) fk else it }.filter { it !in others }) }
+        return fk
+    }
+    /** Folder → its apps go back to the page in its place */
+    fun ungroup(m: Mode, fkey: String) {
+        val f = folder(fkey) ?: return
+        val at = find(m, fkey)
+        if (at != null) editPage(m, at.first) { pg -> pg.copy(apps = pg.apps.flatMap { if (it == fkey) f.apps else listOf(it) }.distinct()) }
+        if (fkey in dock) updateDock(dock.flatMap { if (it == fkey) f.apps else listOf(it) })
+        folders = folders - folderId(fkey); save()
+    }
+
     fun widgetInUse(id: Int) = pages.values.any { l -> l.any { pg -> pg.widgets.any { it.id == id } } }
     fun setShowCal(m: Mode, b: Boolean) { showCal = showCal + (m to b); save() }
     fun updateRules(l: List<Rule>) { rules = l; save() }

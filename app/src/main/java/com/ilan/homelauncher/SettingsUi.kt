@@ -83,14 +83,16 @@ fun SettingsScreen() {
 
     val exportFile = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
         if (uri != null) runCatching {
-            c.contentResolver.openOutputStream(uri)?.use { it.write(Store.toJson().toString(2).toByteArray()) }
+            c.contentResolver.openOutputStream(uri)?.use { it.write(Store.toJson().put("look", Look.toJson()).toString(2).toByteArray()) }
             Apps.toast(c, "הסידור נשמר לקובץ")
         }.onFailure { Apps.toast(c, "השמירה נכשלה") }
     }
     val importFile = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) runCatching {
             val s = c.contentResolver.openInputStream(uri)?.use { it.readBytes().toString(Charsets.UTF_8) } ?: error("empty")
-            Store.load(JSONObject(s), keepWidgets = true); Store.save()
+            val j = JSONObject(s)
+            Store.load(j, keepWidgets = true); Store.save()
+            j.optJSONObject("look")?.let { Look.load(it); Look.save() }
             Apps.toast(c, "הסידור שוחזר (הווידג'טים נשארו כמו שהם)")
         }.onFailure { Apps.toast(c, "הקובץ לא תקין") }
     }
@@ -110,6 +112,9 @@ fun SettingsScreen() {
                     }
                 }
             }
+
+            Pill("🎨  עיצוב – גופן, גודל טקסט וסמלים, רקע, כרטיסים, צבעים ומה מוצג", Modifier.fillMaxWidth().padding(top = 8.dp),
+                bg = Color(0x554F46E5)) { Ui.screen = Screen.DESIGN }
 
             SectionTitle("מצב עבודה / בית")
             Box2 {

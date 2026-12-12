@@ -1,0 +1,156 @@
+package com.ilan.homelauncher
+
+import android.content.Intent
+import android.content.IntentFilter
+import android.os.BatteryManager
+import android.os.Environment
+import android.os.StatFs
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.material3.LocalTextStyle
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+
+/** The launcher's own widgets */
+@Composable
+fun BuiltinWidget(w: WidgetRef) {
+    when (w.kind) {
+        "clock" -> ClockWidget()
+        "agenda" -> AgendaWidget()
+        "battery" -> BatteryWidget()
+        "note" -> NoteWidget(w.id)
+        else -> Text("ווידג'ט לא מוכר", color = Soft)
+    }
+}
+
+private val heb = Locale("he")
+
+@Composable
+private fun ClockWidget() {
+    var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(Unit) { while (true) { now = System.currentTimeMillis(); delay(1000L * (60 - (now / 1000 % 60))) } }
+    val c = LocalContext.current
+    Column(Modifier.fillMaxSize().clickable {
+        runCatching { c.startActivity(Intent(android.provider.AlarmClock.ACTION_SHOW_ALARMS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+    }, verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
+        Text(SimpleDateFormat("HH:mm", heb).format(Date(now)), color = Color.White, fontSize = 64.sp, fontWeight = FontWeight.Light)
+        Text(SimpleDateFormat("EEEE, d בMMMM yyyy", heb).format(Date(now)), color = Soft, fontSize = 16.sp)
+    }
+}
+
+@Composable
+private fun AgendaWidget() {
+    val c = LocalContext.current
+    val events by produceState(emptyList<Ev>(), Ui.resumed) { value = withContext(Dispatchers.IO) { Data.events(c, max = 40, days = 14) } }
+    Column(Modifier.fillMaxSize()) {
+        Text("הלו״ז · שבועיים קרובים", color = Look.accentColor, fontSize = 13.sp, fontWeight = FontWeight.Bold,
+            modifier = Modifier.clickable { Data.openCalendar(c) }.padding(bottom = 4.dp))
+        if (events.isEmpty()) Text("אין אירועים", color = Soft, fontSize = 14.sp)
+        val fmt = SimpleDateFormat("EEEE d/M", heb)
+        val rows = events.mapIndexed { i, e ->
+            val d = fmt.format(Date(e.begin))
+            Triple(e, d, i == 0 || d != fmt.format(Date(events[i - 1].begin)))
+        }
+        LazyColumn(Modifier.fillMaxSize()) {
+            items(rows, key = { it.first.id.toString() + "_" + it.first.begin }) { (e, day, first) ->
+                Column {
+                    if (first) Text(day, color = Soft, fontSize = 12.sp, modifier = Modifier.padding(top = 6.dp))
+                    Row(Modifier.fillMaxWidth().clickable { Data.openEvent(c, e) }.padding(vertical = 3.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Box(Modifier.width(3.dp).height(22.dp).clip(RoundedCornerShape(2.dp)).background(Look.accentColor))
+                        Spacer(Modifier.width(8.dp))
+                        Text(if (e.allDay) "כל היום" else SimpleDateFormat("HH:mm", heb).format(Date(e.begin)), color = Soft, fontSize = 13.sp,
+                            modifier = Modifier.width(52.dp))
+                        Text(e.title, color = Color.White, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun BatteryWidget() {
+    val c = LocalContext.current
+    val info by produceState(Triple(0, false, 0f), Ui.resumed) {
+        while (true) {
+            value = withContext(Dispatchers.IO) {
+                val b = c.registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
+                val lvl = b?.getIntExtra(BatteryManager.EXTRA_LEVEL, 0) ?: 0
+                val scale = b?.getIntExtra(BatteryManager.EXTRA_SCALE, 100) ?: 100
+                val plugged = (b?.getIntExtra(BatteryManager.EXTRA_PLUGGED, 0) ?: 0) != 0
+                val st = StatFs(Environment.getDataDirectory().path)
+                val free = st.availableBytes.toFloat() / st.totalBytes
+                Triple(lvl * 100 / scale.coerceAtLeast(1), plugged, free)
+            }
+            delay(60_000)
+        }
+    }
+    Row(Modifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+        Meter("סוללה" + if (info.second) " ⚡" else "", info.first / 100f, "${info.first}%", Modifier.weight(1f))
+        Meter("אחסון פנוי", info.third, "${(info.third * 100).toInt()}%", Modifier.weight(1f))
+    }
+}
+
+@Composable
+private fun Meter(label: String, v: Float, text: String, modifier: Modifier) {
+    Column(modifier) {
+        Row { Text(label, color = Soft, fontSize = 13.sp, modifier = Modifier.weight(1f)); Text(text, color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Bold) }
+        Spacer(Modifier.height(6.dp))
+        Box(Modifier.fillMaxWidth().height(10.dp).clip(RoundedCornerShape(5.dp)).background(Color(0x33FFFFFF))) {
+            Box(Modifier.fillMaxWidth(v.coerceIn(0.02f, 1f)).fillMaxHeight().clip(RoundedCornerShape(5.dp))
+                .background(if (v < 0.15f) Color(0xFFEF4444) else Look.accentColor))
+        }
+    }
+}
+
+@Composable
+private fun NoteWidget(id: Int) {
+    var t by remember(id) { mutableStateOf(Store.notes[id] ?: "") }
+    Column(Modifier.fillMaxSize()) {
+        Text("📝 פתק", color = Look.accentColor, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+        Box(Modifier.fillMaxSize().padding(top = 4.dp)) {
+            if (t.isEmpty()) Text("הקש כדי לכתוב…", color = Soft, fontSize = 15.sp)
+            BasicTextField(value = t, onValueChange = { t = it; Store.setNote(id, it) },
+                textStyle = LocalTextStyle.current.copy(color = Color.White, fontSize = 15.sp),
+                cursorBrush = SolidColor(Look.accentColor), modifier = Modifier.fillMaxSize())
+        }
+    }
+}

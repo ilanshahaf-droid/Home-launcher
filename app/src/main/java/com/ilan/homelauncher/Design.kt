@@ -1,0 +1,167 @@
+package com.ilan.homelauncher
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material3.LocalTextStyle
+import androidx.compose.material3.Slider
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+
+/** "עיצוב" – everything about how the home screen looks. Every change applies at once. */
+@Composable
+fun DesignScreen() {
+    fun ch(f: () -> Unit) { f(); Look.save() }
+    Column(Modifier.fillMaxSize().background(GlassStrong).statusBarsPadding().navigationBarsPadding()) {
+        Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text("🎨 עיצוב", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f).padding(start = 6.dp))
+            RoundBtn(Icons.Default.Close, "סגירה") { Ui.home() }
+        }
+        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 14.dp)) {
+            Preview()
+
+            SectionTitle("ערכות מוכנות")
+            Chips(Look.presets.map { it.first }, -1) { Look.presets[it].second() }
+
+            SectionTitle("גופן")
+            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Look.fonts.forEachIndexed { i, f ->
+                    Column(Modifier.clip(RoundedCornerShape(14.dp)).background(if (Look.font == i) Look.accentColor else Color(0x22FFFFFF))
+                        .clickable { ch { Look.font = i } }.padding(horizontal = 14.dp, vertical = 8.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally) {
+                        Text("אבג 123", color = Color.White, fontSize = 20.sp, style = LocalTextStyle.current.copy(fontFamily = f.family))
+                        Text(f.name, color = Color.White, fontSize = 12.sp, style = LocalTextStyle.current.copy(fontFamily = f.family))
+                    }
+                }
+            }
+            SliderRow("גודל טקסט", "${(Look.textScale * 100).toInt()}%", Look.textScale, 0.8f..1.4f) { ch { Look.textScale = it } }
+
+            SectionTitle("סמלים")
+            SliderRow("גודל סמלים", "${Look.iconSize}", Look.iconSize.toFloat(), 40f..72f) { ch { Look.iconSize = it.toInt() } }
+            Text("צורה", color = Color.White, fontSize = 14.sp)
+            Chips(Look.shapes, Look.shape) { ch { Look.shape = it } }
+            Text("אפליקציות בשורה", color = Color.White, fontSize = 14.sp, modifier = Modifier.padding(top = 6.dp))
+            Chips(listOf("3", "4", "5", "6"), Store.cols - 3) { Store.cols = it + 3; Store.save() }
+            Toggle("שמות מתחת לסמלים", Look.labels) { ch { Look.labels = it } }
+            Toggle("נקודת עדכון על האפליקציות שלי", Look.showBadges) { ch { Look.showBadges = it } }
+
+            SectionTitle("רקע")
+            Chips(listOf("הטפט של הטלפון", "צבע אחיד", "מעבר צבעים"), Look.bgMode) { ch { Look.bgMode = it } }
+            when (Look.bgMode) {
+                0 -> SliderRow("החשכת הטפט", "${(Look.bgDim * 100).toInt()}%", Look.bgDim, 0f..0.85f) { ch { Look.bgDim = it } }
+                1 -> Swatches(Look.solids.map { Brush.linearGradient(listOf(Color(it), Color(it))) }, Look.bgSolid) { ch { Look.bgSolid = it } }
+                else -> {
+                    Swatches(Look.gradients.map { g -> Brush.linearGradient(g.map { Color(it) }) }, Look.bgGradient) { ch { Look.bgGradient = it } }
+                    Text(Look.gradientNames[Look.bgGradient], color = Soft, fontSize = 12.sp)
+                }
+            }
+
+            SectionTitle("כרטיסים ושדות")
+            Chips(Look.cardStyles, Look.cardStyle) { ch { Look.cardStyle = it } }
+            SliderRow("אטימות", "${(Look.cardAlpha * 100).toInt()}%", Look.cardAlpha, 0.15f..1f) { ch { Look.cardAlpha = it } }
+            SliderRow("עיגול פינות", "${Look.corner}", Look.corner.toFloat(), 0f..36f) { ch { Look.corner = it.toInt() } }
+
+            SectionTitle("צבע הדגשה")
+            Swatches(Look.accents.map { Brush.linearGradient(listOf(Color(it), Color(it))) }, Look.accent) { ch { Look.accent = it } }
+
+            SectionTitle("מה מוצג במסך")
+            Toggle("שעון", Look.showClock) { ch { Look.showClock = it } }
+            Toggle("תאריך וברכה", Look.showGreeting) { ch { Look.showGreeting = it } }
+            Toggle("שורת \"עכשיו / בעוד\"", Look.showNow) { ch { Look.showNow = it } }
+            Toggle("בחירת מצב (בית / עבודה / נהיגה)", Look.showModeBar) { ch { Look.showModeBar = it } }
+            Toggle("חלון הלו״ז – מסך הבית", Store.showCal[Mode.HOME] != false) { Store.setShowCal(Mode.HOME, it) }
+            Toggle("חלון הלו״ז – מסך העבודה", Store.showCal[Mode.WORK] != false) { Store.setShowCal(Mode.WORK, it) }
+            Toggle("שורת החיפוש", Look.showSearch) { ch { Look.showSearch = it } }
+            Toggle("הסרגל התחתון", Look.showDock) { ch { Look.showDock = it } }
+            Toggle("נקודות הדפים", Look.showDots) { ch { Look.showDots = it } }
+            Toggle("רטט בגרירה ובלחיצה ארוכה", Look.haptics) { ch { Look.haptics = it } }
+
+            Spacer(Modifier.height(16.dp))
+            Pill("איפוס העיצוב לברירת המחדל", Modifier.fillMaxWidth(), bg = Color(0x55DC2626)) { Look.reset() }
+            Spacer(Modifier.height(30.dp))
+        }
+    }
+}
+
+/** A small live sample of the current look */
+@Composable
+private fun Preview() {
+    Box(Modifier.fillMaxWidth().height(150.dp).clip(RoundedCornerShape(22.dp))
+        .background(if (Look.bgMode == 0) Brush.linearGradient(listOf(Color(0xFF334155), Color(0xFF1E293B))) else Look.background())) {
+        if (Look.bgMode == 0) Box(Modifier.fillMaxSize().background(Look.background()))
+        Column(Modifier.padding(12.dp)) {
+            Text("09:41", color = Color.White, fontSize = 34.sp, fontWeight = FontWeight.Light)
+            Row(Modifier.fillMaxWidth().padding(top = 6.dp).clip(Look.cardShape).background(Glass).padding(8.dp),
+                horizontalArrangement = Arrangement.SpaceEvenly) {
+                listOf("web:Home-hub/", "web:My-budget-new/", "web:House-manager/", "web:Family-work/").forEach {
+                    AppIcon(it, size = (Look.iconSize * 0.7f).dp, label = Look.labels, interactive = false)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun Chips(items: List<String>, sel: Int, onPick: (Int) -> Unit) {
+    Row(Modifier.horizontalScroll(rememberScrollState()).padding(vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        items.forEachIndexed { i, s -> Pill(s, bg = if (i == sel) Look.accentColor else Color(0x22FFFFFF)) { onPick(i) } }
+    }
+}
+
+@Composable
+private fun Swatches(brushes: List<Brush>, sel: Int, onPick: (Int) -> Unit) {
+    Row(Modifier.horizontalScroll(rememberScrollState()).padding(vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        brushes.forEachIndexed { i, b ->
+            Box(Modifier.size(38.dp).clip(CircleShape).background(b)
+                .border(if (i == sel) 3.dp else 1.dp, if (i == sel) Color.White else Color(0x44FFFFFF), CircleShape)
+                .clickable { onPick(i) })
+        }
+    }
+}
+
+@Composable
+private fun SliderRow(label: String, value: String, v: Float, range: ClosedFloatingPointRange<Float>, onChange: (Float) -> Unit) {
+    Column(Modifier.fillMaxWidth().padding(top = 4.dp)) {
+        Row { Text(label, color = Color.White, fontSize = 14.sp, modifier = Modifier.weight(1f)); Text(value, color = Soft, fontSize = 13.sp) }
+        Slider(value = v, onValueChange = onChange, valueRange = range)
+    }
+}
+
+@Composable
+private fun Toggle(label: String, on: Boolean, onChange: (Boolean) -> Unit) {
+    Row(Modifier.fillMaxWidth().padding(vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text(label, color = Color.White, fontSize = 15.sp, modifier = Modifier.weight(1f))
+        Switch(checked = on, onCheckedChange = onChange)
+    }
+}
+
+@Suppress("unused") private val keepW = Modifier.width(1.dp)
