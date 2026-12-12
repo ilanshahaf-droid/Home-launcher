@@ -1,0 +1,102 @@
+package com.ilan.homelauncher
+
+import android.Manifest
+import android.content.Intent
+import android.os.Bundle
+import androidx.activity.ComponentActivity
+import androidx.activity.OnBackPressedCallback
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.unit.LayoutDirection
+
+enum class Screen { HOME, DRAWER, SETTINGS, PICK_WIDGET }
+
+/** Where an app picked in the drawer goes */
+sealed class PickTarget { data class Fav(val m: Mode) : PickTarget(); data object Dock : PickTarget() }
+
+object Ui {
+    var screen by mutableStateOf(Screen.HOME)
+    var edit by mutableStateOf(false)
+    var pick by mutableStateOf<PickTarget?>(null)
+    var menuFor by mutableStateOf<String?>(null)     // long-pressed app key
+    var widgetMode by mutableStateOf(Mode.HOME)      // mode a new widget is added to
+    var homePressed by mutableIntStateOf(0)          // bumps when Home is pressed while we are in front
+    var resumed by mutableIntStateOf(0)              // bumps on every resume (refresh calendar etc.)
+    var drawerQuery by mutableStateOf("")
+
+    fun home() { screen = Screen.HOME; pick = null; menuFor = null; drawerQuery = "" }
+}
+
+class MainActivity : ComponentActivity() {
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        enableEdgeToEdge()
+        Store.init(this)
+        Widgets.init(this)
+        Apps.load(this)
+
+        onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
+            override fun handleOnBackPressed() {
+                when {
+                    Ui.menuFor != null -> Ui.menuFor = null
+                    Ui.screen != Screen.HOME -> Ui.home()
+                    Ui.edit -> Ui.edit = false
+                    // on the home screen Back does nothing, like every launcher
+                }
+            }
+        })
+
+        setContent {
+            CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) { Root(this) }
+        }
+
+        val p = getSharedPreferences("first", MODE_PRIVATE)
+        if (!p.getBoolean("asked", false)) {
+            p.edit().putBoolean("asked", true).apply()
+            requestPermissions(arrayOf(Manifest.permission.READ_CALENDAR, Manifest.permission.READ_CONTACTS), 1)
+        }
+    }
+
+    override fun onStart() { super.onStart(); runCatching { Widgets.host.startListening() } }
+    override fun onStop() { super.onStop(); runCatching { Widgets.host.stopListening() } }
+
+    override fun onResume() {
+        super.onResume()
+        Ui.resumed++
+        Updates.checkIfDue(this)
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        // Home pressed while the launcher is already showing: go back to the main screen
+        if (intent.hasCategory(Intent.CATEGORY_HOME)) {
+            Ui.home(); Ui.edit = false; Ui.homePressed++
+        }
+    }
+
+    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        Ui.resumed++
+    }
+
+    @Deprecated("Deprecated in Java")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        @Suppress("DEPRECATION")
+        super.onActivityResult(requestCode, resultCode, data)
+        Widgets.onResult(this, requestCode, resultCode)
+    }
+
+    /** Pulls down the notification shade (swipe down on the home screen) */
+    fun expandNotifications() {
+        runCatching {
+            val sbs = getSystemService("statusbar")
+            Class.forName("android.app.StatusBarManager").getMethod("expandNotificationsPanel").invoke(sbs)
+        }
+    }
+}

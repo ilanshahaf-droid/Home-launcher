@@ -1,0 +1,253 @@
+package com.ilan.homelauncher
+
+import android.appwidget.AppWidgetProviderInfo
+import android.content.Intent
+import android.provider.Settings
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.core.graphics.drawable.toBitmap
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import org.json.JSONObject
+import java.util.Calendar
+
+private val dayNames = mapOf(
+    Calendar.SUNDAY to "א׳", Calendar.MONDAY to "ב׳", Calendar.TUESDAY to "ג׳", Calendar.WEDNESDAY to "ד׳",
+    Calendar.THURSDAY to "ה׳", Calendar.FRIDAY to "ו׳", Calendar.SATURDAY to "ש׳")
+private fun hhmm(m: Int) = "%02d:%02d".format(m / 60, m % 60)
+
+@Composable
+private fun Box2(content: @Composable () -> Unit) =
+    Box(Modifier.fillMaxWidth().padding(vertical = 4.dp).clip(RoundedCornerShape(18.dp)).background(Color(0x1FFFFFFF)).padding(14.dp)) { content() }
+
+@Composable
+private fun ToggleRow(title: String, sub: String? = null, checked: Boolean, onChange: (Boolean) -> Unit) =
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f)) {
+            Text(title, color = Color.White, fontSize = 15.sp)
+            if (sub != null) Text(sub, color = Soft, fontSize = 12.sp)
+        }
+        Switch(checked = checked, onCheckedChange = onChange)
+    }
+
+@Composable
+fun SettingsScreen() {
+    val c = LocalContext.current
+    var upd by remember { mutableStateOf("") }
+
+    val exportFile = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
+        if (uri != null) runCatching {
+            c.contentResolver.openOutputStream(uri)?.use { it.write(Store.toJson().toString(2).toByteArray()) }
+            Apps.toast(c, "הסידור נשמר לקובץ")
+        }.onFailure { Apps.toast(c, "השמירה נכשלה") }
+    }
+    val importFile = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) runCatching {
+            val s = c.contentResolver.openInputStream(uri)?.use { it.readBytes().toString(Charsets.UTF_8) } ?: error("empty")
+            Store.load(JSONObject(s), keepWidgets = true); Store.save()
+            Apps.toast(c, "הסידור שוחזר (הווידג'טים נשארו כמו שהם)")
+        }.onFailure { Apps.toast(c, "הקובץ לא תקין") }
+    }
+
+    Column(Modifier.fillMaxSize().background(GlassStrong).statusBarsPadding().navigationBarsPadding().imePadding()) {
+        Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text("הגדרות · הבית שלי", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f).padding(start = 6.dp))
+            RoundBtn(Icons.Default.Close, "סגירה") { Ui.home() }
+        }
+        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 14.dp)) {
+            Box2 {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("כדי שכפתור הבית יפתח את \"הבית שלי\", בחר בו כאפליקציית דף הבית.", color = Color.White, fontSize = 14.sp)
+                    Pill("בחירת אפליקציית דף הבית", bg = Accent) {
+                        runCatching { c.startActivity(Intent(Settings.ACTION_HOME_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+                            .onFailure { runCatching { c.startActivity(Intent(Settings.ACTION_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) } }
+                    }
+                }
+            }
+
+            SectionTitle("מצב עבודה / בית")
+            Box2 {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    ToggleRow("מעבר אוטומטי לפי הלו״ז", "בשעות שלמטה המסך עובר למצב עבודה", Store.auto) { Store.setAuto(it) }
+                    Store.rules.forEachIndexed { i, r -> RuleRow(i, r) }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Pill("＋ שעות עבודה", Modifier.weight(1f)) {
+                            Store.setRules(Store.rules + Rule(Calendar.SUNDAY, 9 * 60, 14 * 60, "עבודה"))
+                        }
+                        Pill("איפוס ללו״ז שלי", Modifier.weight(1f)) { Store.setRules(Store.defaultRules) }
+                    }
+                }
+            }
+
+            SectionTitle("תצוגה")
+            Box2 {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("אפליקציות בשורה", color = Color.White, fontSize = 15.sp)
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        for (n in 3..5) Pill("$n", Modifier.weight(1f), bg = if (Store.cols == n) Accent else Color(0x33FFFFFF)) {
+                            Store.cols = n; Store.save()
+                        }
+                    }
+                    ToggleRow("הלו״ז במסך הבית", checked = Store.showCal[Mode.HOME] != false) { Store.setShowCal(Mode.HOME, it) }
+                    ToggleRow("הלו״ז במסך העבודה", checked = Store.showCal[Mode.WORK] != false) { Store.setShowCal(Mode.WORK, it) }
+                }
+            }
+
+            SectionTitle("אפליקציות מוסתרות")
+            Box2 {
+                Column {
+                    if (Store.hidden.isEmpty()) Text("אין. אפשר להסתיר אפליקציה בלחיצה ארוכה עליה ברשימת האפליקציות.", color = Soft, fontSize = 13.sp)
+                    Store.hidden.forEach { pkg ->
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(Widgets.appLabel(c, pkg), color = Color.White, fontSize = 15.sp, modifier = Modifier.weight(1f))
+                            Pill("הצגה") { Store.unhide(pkg) }
+                        }
+                    }
+                }
+            }
+
+            SectionTitle("עדכונים לאפליקציות שלי")
+            Box2 {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("נקודה כתומה על אייקון = יש גרסה חדשה ב-GitHub. לחיצה ארוכה עליו ← הורדה.", color = Soft, fontSize = 13.sp)
+                    Updates.available.keys.forEach { pkg ->
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(Widgets.appLabel(c, pkg), color = Color.White, fontSize = 15.sp, modifier = Modifier.weight(1f))
+                            Pill("הורדה", bg = Color(0xFFF97316)) { Updates.download(c, pkg) }
+                        }
+                    }
+                    Pill("בדיקה עכשיו") {
+                        upd = "בודק…"
+                        Updates.checkIfDue(c, force = true) { n -> upd = if (n == 0) "הכול מעודכן ✓" else "נמצאו $n עדכונים" }
+                    }
+                    if (upd.isNotEmpty()) Text(upd, color = Soft, fontSize = 13.sp)
+                }
+            }
+
+            SectionTitle("גיבוי הסידור")
+            Box2 {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Pill("שמירה לקובץ", Modifier.weight(1f)) { exportFile.launch("home-launcher-backup.json") }
+                    Pill("שחזור מקובץ", Modifier.weight(1f)) { importFile.launch(arrayOf("application/json", "text/plain", "*/*")) }
+                }
+            }
+
+            val ver = remember { runCatching { c.packageManager.getPackageInfo(c.packageName, 0).versionName }.getOrNull() ?: "" }
+            Text("הבית שלי · גרסה $ver", color = Soft, fontSize = 12.sp, modifier = Modifier.padding(vertical = 20.dp).align(Alignment.CenterHorizontally))
+        }
+    }
+}
+
+@Composable
+private fun RuleRow(i: Int, r: Rule) {
+    fun set(n: Rule) = Store.setRules(Store.rules.toMutableList().also { it[i] = n })
+    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(Color(0x14FFFFFF)).padding(8.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Pill("יום ${dayNames[r.day] ?: "?"}") { set(r.copy(day = if (r.day >= Calendar.SATURDAY) Calendar.SUNDAY else r.day + 1)) }
+            Spacer(Modifier.width(6.dp))
+            SmallBtn("−") { set(r.copy(from = (r.from - 30).coerceAtLeast(0))) }
+            Text(hhmm(r.from), color = Color.White, fontSize = 14.sp)
+            SmallBtn("+") { set(r.copy(from = (r.from + 30).coerceAtMost(r.to - 30))) }
+            Text("–", color = Soft)
+            SmallBtn("−") { set(r.copy(to = (r.to - 30).coerceAtLeast(r.from + 30))) }
+            Text(hhmm(r.to), color = Color.White, fontSize = 14.sp)
+            SmallBtn("+") { set(r.copy(to = (r.to + 30).coerceAtMost(24 * 60))) }
+            Spacer(Modifier.weight(1f))
+            IconButton(onClick = { Store.setRules(Store.rules.filterIndexed { j, _ -> j != i }) }) {
+                Icon(Icons.Default.Delete, "מחיקה", tint = Color(0xFFF87171))
+            }
+        }
+        var label by remember(i, r.label) { mutableStateOf(r.label) }
+        OutlinedTextField(value = label, onValueChange = { label = it; set(r.copy(label = it)) }, singleLine = true,
+            label = { Text("שם (יופיע בראש המסך)") }, modifier = Modifier.fillMaxWidth())
+    }
+}
+
+/** List of all widgets on the phone, Ilan's own apps first */
+@Composable
+fun WidgetPicker(act: MainActivity) {
+    val c = LocalContext.current
+    val list by produceState(emptyList<AppWidgetProviderInfo>()) { value = withContext(Dispatchers.IO) { Widgets.providers(c) } }
+    Column(Modifier.fillMaxSize().background(GlassStrong).statusBarsPadding().navigationBarsPadding()) {
+        Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text("הוספת ווידג'ט למסך ה${Ui.widgetMode.title}", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold,
+                modifier = Modifier.weight(1f).padding(start = 6.dp))
+            RoundBtn(Icons.Default.Close, "סגירה") { Ui.home() }
+        }
+        LazyColumn(Modifier.fillMaxSize().padding(horizontal = 12.dp)) {
+            items(list, key = { it.provider.flattenToString() }) { info ->
+                val prev by produceState<ImageBitmap?>(null, info) {
+                    value = withContext(Dispatchers.IO) {
+                        runCatching {
+                            (info.loadPreviewImage(c, 0) ?: info.loadIcon(c, 0))?.let { d ->
+                                val w = d.intrinsicWidth.coerceIn(1, 480); val h = d.intrinsicHeight.coerceIn(1, 480)
+                                d.toBitmap(w, h).asImageBitmap()
+                            }
+                        }.getOrNull()
+                    }
+                }
+                Row(Modifier.fillMaxWidth().padding(vertical = 4.dp).clip(RoundedCornerShape(16.dp)).background(Color(0x1FFFFFFF))
+                    .clickable { Ui.home(); Ui.edit = true; Widgets.add(act, info, Ui.widgetMode) }.padding(10.dp),
+                    verticalAlignment = Alignment.CenterVertically) {
+                    Box(Modifier.size(72.dp), contentAlignment = Alignment.Center) {
+                        prev?.let { Image(it, null, Modifier.size(72.dp)) }
+                    }
+                    Spacer(Modifier.width(12.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text(Widgets.appLabel(c, info.provider.packageName), color = Soft, fontSize = 12.sp)
+                        Text(info.loadLabel(c.packageManager), color = Color.White, fontSize = 15.sp)
+                        val d = c.resources.displayMetrics.density
+                        Text("${(info.minWidth / d).toInt()}×${(info.minHeight / d).toInt()}dp", color = Soft, fontSize = 11.sp)
+                    }
+                }
+            }
+            item { Spacer(Modifier.height(30.dp)) }
+        }
+    }
+}

@@ -1,0 +1,165 @@
+package com.ilan.homelauncher
+
+import android.content.ComponentName
+import android.content.Context
+import android.content.Intent
+import android.content.pm.LauncherActivityInfo
+import android.content.pm.LauncherApps
+import android.net.Uri
+import android.os.Handler
+import android.os.Looper
+import android.os.Process
+import android.os.UserHandle
+import android.provider.Settings
+import android.widget.Toast
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.core.graphics.drawable.toBitmap
+import java.text.Collator
+import java.util.Locale
+import java.util.concurrent.ConcurrentHashMap
+
+data class AppEntry(val key: String, val pkg: String, val cls: String, val label: String)
+
+/** One of Ilan's web apps (opened in its installed web-app through סדר יום, like מסך בית אחד does) */
+data class WebApp(val path: String, val name: String, val color: Long) { val key get() = "web:$path" }
+
+/** What a tile on screen shows */
+data class Tile(val key: String, val label: String, val pkg: String?, val color: Color, val web: Boolean)
+
+object Apps {
+    const val GH = "https://ilanshahaf-droid.github.io/"
+
+    val web = listOf(
+        WebApp("My-budget-new/", "תקציב", 0xFF16A34A),
+        WebApp("House-manager/", "משק בית", 0xFFF97316),
+        WebApp("Home-hub/", "מסך בית אחד", 0xFF4F46E5),
+        WebApp("Hetzi-hetzi/", "חצי חצי", 0xFFDB2777),
+        WebApp("Ayala-save-money/", "הקופה", 0xFFD97706),
+        WebApp("Family-work/", "מטלות", 0xFF0D9488),
+        WebApp("Vacation-album/", "הזכרונות", 0xFF9333EA),
+        WebApp("Where-to-go/", "לאן יוצאים", 0xFF65A30D),
+        WebApp("My-Forms/", "ממלא טפסים", 0xFF2563EB),
+        WebApp("My-Forms/consent/", "הסכמת הורים", 0xFF0891B2),
+        WebApp("Haifa-guide/", "מדריך חיפה", 0xFF0891B2),
+        WebApp("Be-Healthy/", "בריאות בפשטות", 0xFFE11D48),
+        WebApp("streaming-app/", "מה לצפות?", 0xFF475569),
+        WebApp("Family-games/", "משחקים", 0xFF7C3AED),
+        WebApp("Down-to-the-bone/", "עד העצם", 0xFFB45309),
+        WebApp("English-learning/", "מילון בדרך", 0xFF0D9488),
+        WebApp("My-apps/", "האפליקציות שלי", 0xFF334155),
+    )
+    private val webByKey = web.associateBy { it.key }
+
+    var all by mutableStateOf(listOf<AppEntry>())
+    private val infos = ConcurrentHashMap<String, LauncherActivityInfo>()
+    private val icons = ConcurrentHashMap<String, ImageBitmap>()
+    private val main = Handler(Looper.getMainLooper())
+    private var registered = false
+
+    private fun la(c: Context) = c.getSystemService(LauncherApps::class.java)
+
+    fun load(c: Context) {
+        val app = c.applicationContext
+        Thread {
+            val list = la(app).getActivityList(null, Process.myUserHandle())
+            val col = Collator.getInstance(Locale("he"))
+            val entries = list.map {
+                val k = "app:" + it.componentName.packageName + "/" + it.componentName.className
+                infos[k] = it
+                AppEntry(k, it.componentName.packageName, it.componentName.className, it.label.toString())
+            }.filter { it.pkg != app.packageName }.sortedWith { a, b -> col.compare(a.label, b.label) }
+            main.post { all = entries; seedDefaults(app) }
+        }.start()
+        if (!registered) {
+            registered = true
+            la(app).registerCallback(object : LauncherApps.Callback() {
+                override fun onPackageRemoved(p: String, u: UserHandle) = changed(p)
+                override fun onPackageAdded(p: String, u: UserHandle) = changed(p)
+                override fun onPackageChanged(p: String, u: UserHandle) = changed(p)
+                override fun onPackagesAvailable(p: Array<out String>, u: UserHandle, r: Boolean) = load(app)
+                override fun onPackagesUnavailable(p: Array<out String>, u: UserHandle, r: Boolean) = load(app)
+                private fun changed(p: String) {
+                    icons.keys.filter { it.startsWith("app:$p/") }.forEach { icons.remove(it) }
+                    load(app); Updates.forget(p)
+                }
+            }, main)
+        }
+    }
+
+    fun installed(pkg: String) = all.any { it.pkg == pkg }
+    fun firstOf(vararg pkgs: String) = pkgs.firstNotNullOfOrNull { p -> all.firstOrNull { it.pkg == p }?.key }
+
+    /** First run: fill the work/home screens and the dock with sensible defaults (only what is installed) */
+    private fun seedDefaults(c: Context) {
+        if (Store.seeded || all.isEmpty()) return
+        val reminders = firstOf("com.ilan.reminders")
+        val contacts = firstOf("com.ilan.contacts", "com.samsung.android.app.contacts", "com.google.android.contacts")
+        val messages = firstOf("com.ilan.messages", "com.samsung.android.messaging", "com.google.android.apps.messaging")
+        val phone = firstOf("com.samsung.android.dialer", "com.google.android.dialer", "com.android.dialer")
+        val whatsapp = firstOf("com.whatsapp")
+        val gmail = firstOf("com.google.android.gm")
+        val cal = firstOf("com.samsung.android.calendar", "com.google.android.calendar")
+        val chrome = firstOf("com.android.chrome", "com.sec.android.app.sbrowser")
+        val camera = firstOf("com.sec.android.app.camera", "com.google.android.GoogleCamera")
+        val spotify = firstOf("com.spotify.music")
+        val waze = firstOf("com.waze", "com.google.android.apps.maps")
+        val car = firstOf("com.ilan.carlauncher")
+        val vault = firstOf("com.ilan.vault")
+        Store.setFavs(Mode.WORK, listOfNotNull(reminders, "web:My-Forms/", gmail, cal, whatsapp, contacts, vault, waze))
+        Store.setFavs(Mode.HOME, listOfNotNull(reminders, "web:House-manager/", "web:My-budget-new/", "web:Family-work/",
+            whatsapp, spotify, "web:Vacation-album/", car))
+        Store.setDock(listOfNotNull(phone, messages, chrome, camera))
+        Store.seeded = true; Store.save()
+    }
+
+    fun tile(key: String): Tile? = when {
+        key.startsWith("web:") -> webByKey[key]?.let { Tile(key, it.name, null, Color(it.color), true) }
+        else -> all.firstOrNull { it.key == key }?.let { Tile(key, it.label, it.pkg, Color(0xFF334155), false) }
+    }
+
+    /** Blocking icon load (call from a background coroutine) */
+    fun icon(c: Context, key: String): ImageBitmap? {
+        icons[key]?.let { return it }
+        val info = infos[key] ?: return null
+        return runCatching {
+            val px = (56 * c.resources.displayMetrics.density).toInt()
+            info.getIcon(c.resources.displayMetrics.densityDpi).toBitmap(px, px).asImageBitmap()
+        }.getOrNull()?.also { icons[key] = it }
+    }
+
+    fun open(c: Context, key: String) {
+        try {
+            if (key.startsWith("web:")) {
+                val w = webByKey[key] ?: return
+                val url = GH + w.path
+                val viaReminders = Intent(Intent.ACTION_VIEW, Uri.parse(
+                    "com.ilan.reminders://open/web?u=" + Uri.encode(url) + "&n=" + Uri.encode(w.name)))
+                    .setPackage("com.ilan.reminders").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                try { c.startActivity(viaReminders) } catch (e: Exception) {
+                    c.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                }
+                return
+            }
+            val e = all.firstOrNull { it.key == key } ?: run { toast(c, "האפליקציה לא מותקנת"); return }
+            la(c).startMainActivity(ComponentName(e.pkg, e.cls), Process.myUserHandle(), null, null)
+        } catch (e: Exception) { toast(c, "לא ניתן לפתוח") }
+    }
+
+    fun openPackage(c: Context, pkg: String) = all.firstOrNull { it.pkg == pkg }?.let { open(c, it.key) } ?: toast(c, "האפליקציה לא מותקנת")
+
+    fun info(c: Context, pkg: String) = runCatching {
+        c.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$pkg")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+    }
+
+    fun uninstall(c: Context, pkg: String) = runCatching {
+        @Suppress("DEPRECATION")
+        c.startActivity(Intent(Intent.ACTION_UNINSTALL_PACKAGE, Uri.parse("package:$pkg")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+    }
+
+    fun toast(c: Context, s: String) = Toast.makeText(c, s, Toast.LENGTH_SHORT).show()
+}

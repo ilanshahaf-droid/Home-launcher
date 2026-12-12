@@ -1,0 +1,88 @@
+package com.ilan.homelauncher
+
+import android.app.Activity
+import android.appwidget.AppWidgetHost
+import android.appwidget.AppWidgetManager
+import android.appwidget.AppWidgetProviderInfo
+import android.content.Context
+import android.content.Intent
+import android.os.Bundle
+
+/** Hosts real Android widgets (e.g. the "מסך בית אחד" widget of סדר יום) inside the launcher */
+object Widgets {
+    const val REQ_BIND = 7101
+    const val REQ_CONF = 7102
+    lateinit var host: AppWidgetHost
+    lateinit var mgr: AppWidgetManager
+
+    private var pendingId = -1
+    private var pendingMode = Mode.HOME
+
+    fun init(c: Context) {
+        if (::host.isInitialized) return
+        mgr = AppWidgetManager.getInstance(c.applicationContext)
+        host = AppWidgetHost(c.applicationContext, 1024)
+    }
+
+    /** Widgets from Ilan's own apps first, then by app name */
+    fun providers(c: Context): List<AppWidgetProviderInfo> = mgr.installedProviders.sortedWith(
+        compareBy<AppWidgetProviderInfo>({ if (it.provider.packageName.startsWith("com.ilan.")) 0 else 1 },
+            { appLabel(c, it.provider.packageName) }, { it.loadLabel(c.packageManager) }))
+
+    fun appLabel(c: Context, pkg: String) = runCatching {
+        c.packageManager.getApplicationLabel(c.packageManager.getApplicationInfo(pkg, 0)).toString()
+    }.getOrDefault(pkg)
+
+    fun defaultHeight(c: Context, info: AppWidgetProviderInfo): Int {
+        val d = c.resources.displayMetrics.density
+        return (info.minHeight / d).toInt().coerceIn(90, 420)
+    }
+
+    fun add(a: Activity, info: AppWidgetProviderInfo, mode: Mode) {
+        val id = host.allocateAppWidgetId()
+        pendingId = id; pendingMode = mode
+        if (mgr.bindAppWidgetIdIfAllowed(id, info.provider)) configure(a, id, info)
+        else runCatching {
+            @Suppress("DEPRECATION")
+            a.startActivityForResult(Intent(AppWidgetManager.ACTION_APPWIDGET_BIND)
+                .putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, id)
+                .putExtra(AppWidgetManager.EXTRA_APPWIDGET_PROVIDER, info.provider), REQ_BIND)
+        }.onFailure { host.deleteAppWidgetId(id); Apps.toast(a, "לא ניתן להוסיף את הווידג'ט") }
+    }
+
+    private fun configure(a: Activity, id: Int, info: AppWidgetProviderInfo) {
+        if (info.configure == null) { finish(a, id); return }
+        try { host.startAppWidgetConfigureActivityForResult(a, id, 0, REQ_CONF, null) }
+        catch (e: Exception) { finish(a, id) }
+    }
+
+    private fun finish(c: Context, id: Int) {
+        val info = mgr.getAppWidgetInfo(id) ?: run { host.deleteAppWidgetId(id); return }
+        Store.addWidget(pendingMode, WidgetRef(id, defaultHeight(c, info)))
+        pendingId = -1
+    }
+
+    /** Call from Activity.onActivityResult; returns true if handled */
+    fun onResult(a: Activity, req: Int, res: Int): Boolean {
+        if (req != REQ_BIND && req != REQ_CONF) return false
+        val id = pendingId
+        if (id < 0) return true
+        if (res != Activity.RESULT_OK) { host.deleteAppWidgetId(id); pendingId = -1; return true }
+        if (req == REQ_BIND) mgr.getAppWidgetInfo(id)?.let { configure(a, id, it) } ?: host.deleteAppWidgetId(id)
+        else finish(a, id)
+        return true
+    }
+
+    fun remove(m: Mode, id: Int) {
+        Store.removeWidget(m, id)
+        // the same widget may sit on the other mode screen too
+        if (Store.widgets.values.none { l -> l.any { it.id == id } }) runCatching { host.deleteAppWidgetId(id) }
+    }
+
+    fun sizeOptions(wDp: Int, hDp: Int) = Bundle().apply {
+        putInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH, wDp)
+        putInt(AppWidgetManager.OPTION_APPWIDGET_MAX_WIDTH, wDp)
+        putInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT, hDp)
+        putInt(AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT, hDp)
+    }
+}

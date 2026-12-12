@@ -1,0 +1,170 @@
+package com.ilan.homelauncher
+
+import android.Manifest
+import android.app.SearchManager
+import android.content.Intent
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Call
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Person
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextField
+import androidx.compose.material3.TextFieldDefaults
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.produceState
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+
+@Composable
+fun DrawerScreen() {
+    val c = LocalContext.current
+    val focus = LocalFocusManager.current
+    val q = Ui.drawerQuery
+    val pick = Ui.pick
+    val perm = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { Ui.resumed++ }
+    val people by produceState(emptyList<Person>(), q, Ui.resumed) {
+        value = if (pick != null || q.length < 2) emptyList() else withContext(Dispatchers.IO) { Data.people(c, q) }
+    }
+
+    val ql = q.trim().lowercase()
+    val apps = Apps.all.filter { it.pkg !in Store.hidden }
+    val mine = apps.filter { it.pkg.startsWith("com.ilan.") }
+    val foundApps = if (ql.isEmpty()) apps else apps.filter { ql in it.label.lowercase() || ql in it.pkg.lowercase() }
+    val foundWeb = if (ql.isEmpty()) Apps.web else Apps.web.filter { ql in it.name.lowercase() }
+
+    fun chosen(key: String) {
+        when (pick) {
+            is PickTarget.Fav -> Store.addFav(pick.m, key)
+            PickTarget.Dock -> if (Store.dock.size < 5) Store.setDock(Store.dock + key) else Apps.toast(c, "בסרגל יש כבר 5 אפליקציות")
+            null -> Apps.open(c, key)
+        }
+        if (pick != null) Ui.home() else { Ui.drawerQuery = "" ; Ui.screen = Screen.HOME }
+    }
+
+    Column(Modifier.fillMaxSize().background(GlassStrong).statusBarsPadding().navigationBarsPadding().imePadding()) {
+        if (pick != null) Text(
+            when (pick) { is PickTarget.Fav -> "בחר מה להוסיף למסך ה${pick.m.title}"; PickTarget.Dock -> "בחר אפליקציה לסרגל התחתון" },
+            color = Accent, fontWeight = FontWeight.Bold, fontSize = 16.sp, modifier = Modifier.padding(start = 18.dp, top = 12.dp))
+        Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+            TextField(value = q, onValueChange = { Ui.drawerQuery = it }, singleLine = true,
+                placeholder = { Text(if (pick == null) "חיפוש אפליקציות, אתרים ואנשי קשר" else "חיפוש") },
+                leadingIcon = { Icon(Icons.Default.Search, null) },
+                trailingIcon = { if (q.isNotEmpty()) IconButton(onClick = { Ui.drawerQuery = "" }) { Icon(Icons.Default.Close, "ניקוי") } },
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Go),
+                keyboardActions = KeyboardActions(onGo = {
+                    focus.clearFocus()
+                    (foundApps.firstOrNull()?.key ?: foundWeb.firstOrNull()?.key)?.let { chosen(it) }
+                }),
+                shape = RoundedCornerShape(24.dp),
+                colors = TextFieldDefaults.colors(focusedContainerColor = Color(0x33FFFFFF), unfocusedContainerColor = Color(0x22FFFFFF),
+                    focusedIndicatorColor = Color.Transparent, unfocusedIndicatorColor = Color.Transparent),
+                modifier = Modifier.weight(1f))
+            Spacer(Modifier.width(8.dp))
+            RoundBtn(Icons.Default.Close, "סגירה") { Ui.home() }
+        }
+
+        val cols = Store.cols + 1
+        LazyVerticalGrid(GridCells.Fixed(cols), Modifier.fillMaxSize().padding(horizontal = 8.dp)) {
+            fun header(s: String) = item(span = { GridItemSpan(maxLineSpan) }) { SectionTitle(s, Modifier.padding(start = 8.dp)) }
+
+            if (ql.isNotEmpty() && pick == null) {
+                if (!Data.has(c, Manifest.permission.READ_CONTACTS)) item(span = { GridItemSpan(maxLineSpan) }) {
+                    Text("הקש כדי לחפש גם באנשי הקשר", color = Accent, fontSize = 14.sp,
+                        modifier = Modifier.clickable { perm.launch(Manifest.permission.READ_CONTACTS) }.padding(12.dp))
+                }
+                if (people.isNotEmpty()) {
+                    header("אנשי קשר")
+                    items(people, key = { "p" + it.id }, span = { GridItemSpan(maxLineSpan) }) { p -> PersonRow(p) }
+                }
+            }
+            if (ql.isEmpty() && mine.isNotEmpty()) {
+                header("האפליקציות שלי")
+                items(mine, key = { "m" + it.key }) { a -> AppIcon(a.key, size = 50.dp, onClick = { chosen(a.key) }) }
+            }
+            if (foundWeb.isNotEmpty()) {
+                header("האתרים שלי")
+                items(foundWeb, key = { "w" + it.key }) { w -> AppIcon(w.key, size = 50.dp, onClick = { chosen(w.key) }) }
+            }
+            if (foundApps.isNotEmpty()) {
+                header(if (ql.isEmpty()) "כל האפליקציות" else "אפליקציות")
+                items(foundApps, key = { "a" + it.key }) { a -> AppIcon(a.key, size = 50.dp, onClick = { chosen(a.key) }) }
+            }
+            if (ql.isNotEmpty() && pick == null) item(span = { GridItemSpan(maxLineSpan) }) {
+                Row(Modifier.fillMaxWidth().padding(8.dp).clip(RoundedCornerShape(16.dp)).background(Color(0x22FFFFFF))
+                    .clickable {
+                        runCatching {
+                            c.startActivity(Intent(Intent.ACTION_WEB_SEARCH).putExtra(SearchManager.QUERY, q).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                        }.onFailure {
+                            runCatching { c.startActivity(Intent(Intent.ACTION_VIEW,
+                                android.net.Uri.parse("https://www.google.com/search?q=" + android.net.Uri.encode(q))).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+                        }
+                    }.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.Default.Search, null, tint = Accent)
+                    Spacer(Modifier.width(10.dp))
+                    Text("חיפוש בגוגל: $q", color = Color.White, fontSize = 15.sp)
+                }
+            }
+            item(span = { GridItemSpan(maxLineSpan) }) { Spacer(Modifier.size(40.dp)) }
+        }
+    }
+}
+
+@Composable
+private fun PersonRow(p: Person) {
+    val c = LocalContext.current
+    Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 3.dp).clip(RoundedCornerShape(14.dp))
+        .background(Color(0x1AFFFFFF)).clickable { Data.openPerson(c, p) }.padding(horizontal = 12.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.size(36.dp).clip(CircleShape).background(Work), contentAlignment = Alignment.Center) {
+            Icon(Icons.Default.Person, null, tint = Color.White, modifier = Modifier.size(20.dp))
+        }
+        Spacer(Modifier.width(10.dp))
+        Column(Modifier.weight(1f)) {
+            Text(p.name, color = Color.White, fontSize = 15.sp)
+            if (!p.phone.isNullOrBlank()) Text(p.phone, color = Soft, fontSize = 12.sp)
+        }
+        val ph = p.phone
+        if (!ph.isNullOrBlank()) IconButton(onClick = { Data.call(c, ph) }) { Icon(Icons.Default.Call, "חיוג", tint = Accent) }
+    }
+}
+
+@Suppress("unused") private val keepArr = Arrangement.Center
