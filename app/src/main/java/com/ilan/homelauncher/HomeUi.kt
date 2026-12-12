@@ -18,6 +18,8 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.absoluteOffset
 import androidx.compose.ui.AbsoluteAlignment
 import androidx.compose.ui.platform.LocalDensity
@@ -116,7 +118,8 @@ fun HomeScreen(act: MainActivity) {
     }
     val mode = Store.mode(now)
 
-    Column(Modifier.fillMaxSize().background(Look.background()).background(Look.timeShade(now)).statusBarsPadding().navigationBarsPadding()) {
+    Column(Modifier.fillMaxSize().background(Look.background()).background(Look.timeShade(now)).statusBarsPadding().navigationBarsPadding()
+        .pinchToMenu()) {
         // fixed top: clock, mode switch, small schedule window. Swipe down here = notifications
         Column(Modifier.fillMaxWidth()
             .drawerSwipe(onPullDown = if (Look.swipeNotif) ({ act.expandNotifications() }) else null)
@@ -149,7 +152,9 @@ fun HomeScreen(act: MainActivity) {
             }
             HorizontalPager(ps, Modifier.weight(1f).fillMaxWidth().onGloballyPositioned { Drag.pagerRect = it.boundsInRoot() },
                 beyondViewportPageCount = 1) { i -> if (i < count) PageContent(act, mode, i) else AddPage(mode, ps) }
-            if (Look.showDots && (count > 1 || Ui.edit || Drag.active)) Row(Modifier.fillMaxWidth().padding(vertical = 4.dp),
+            // the dots row is also the way into the home menu (tap), so it is reachable even when a page is full
+            if (Look.showDots) Row(Modifier.fillMaxWidth().clickable(interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
+                    indication = null) { if (!Ui.edit) Ui.homeMenu = true }.padding(vertical = 6.dp),
                 horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
                 repeat(count) { i ->
                     val on = i == ps.currentPage
@@ -160,6 +165,7 @@ fun HomeScreen(act: MainActivity) {
                 }
                 if (Ui.edit) Text("＋", color = if (ps.currentPage >= count) Color.White else Color(0x99FFFFFF), fontSize = 14.sp,
                     modifier = Modifier.padding(horizontal = 4.dp))
+                Text("  ⋯", color = Color(0xAAFFFFFF), fontSize = 14.sp)
             }
         }
         if (Ui.edit) EditToolbar(mode)
@@ -214,7 +220,7 @@ private fun PageContent(act: MainActivity, mode: Mode, i: Int) {
         val n = ((keys.size + Store.cols - 1) / Store.cols).coerceAtLeast(1)
         val labelH = if (Look.labels) 4f + 17f * Look.textScale else 0f
         val perRow = (maxHeight.value - widgetsH - 44f) / n
-        val estimate = (perRow - 12f - labelH).coerceIn(34f, Look.iconSize.toFloat())
+        val estimate = if (Look.autoFit) (perRow - 12f - labelH).coerceIn(34f, Look.iconSize.toFloat()) else Look.iconSize.toFloat()
         // the estimate is then corrected by measuring: while the content is taller than the page, icons shrink a little more
         val viewH = constraints.maxHeight
         var fix by remember(keys.size, widgetsH, Look.iconSize, Look.textScale, Look.labels, Store.cols) { mutableFloatStateOf(0f) }
@@ -224,8 +230,11 @@ private fun PageContent(act: MainActivity, mode: Mode, i: Int) {
             .then(if (Ui.resizing != 0) Modifier.pointerInput(Unit) { detectTapGestures { Ui.resizing = 0 } } else Modifier)
             .padding(horizontal = 16.dp)) {
             Column(Modifier.onSizeChanged { sz ->
+                // shrink while too tall, grow back while there is spare room (never above the chosen size)
                 val over = (sz.height - viewH) / dens
-                if (over > 1f && iconFit > 34f) fix += (over / n + 1f)
+                if (!Look.autoFit) { if (fix != 0f) fix = 0f; return@onSizeChanged }
+                if (over > 1f && iconFit > 34f) fix += (over / n + 0.5f)
+                else if (over < -10f && fix > 0f) fix = (fix + over / n * 0.8f).coerceAtLeast(0f)
             }) {
                 rows.forEach { row -> WidgetRow(row, mode, i) }
                 FavGrid(mode, i, Drag.appsFor(mode, i) ?: page.apps, iconFit.dp)
@@ -595,3 +604,25 @@ private fun Dock() {
 }
 
 @Suppress("unused") private val keepIcons = listOf(Icons.Default.Add, Icons.Default.KeyboardArrowDown)
+
+/** Two fingers pinching in on the home screen opens the home menu (like Samsung's edit view) */
+private fun Modifier.pinchToMenu(): Modifier = pointerInput(Unit) {
+    awaitEachGesture {
+        awaitFirstDown(requireUnconsumed = false, pass = androidx.compose.ui.input.pointer.PointerEventPass.Initial)
+        var start = 0f
+        while (true) {
+            val ev = awaitPointerEvent(androidx.compose.ui.input.pointer.PointerEventPass.Initial)
+            val pressed = ev.changes.filter { it.pressed }
+            if (pressed.isEmpty()) break
+            if (pressed.size >= 2) {
+                val d = (pressed[0].position - pressed[1].position).getDistance()
+                if (start == 0f) start = d
+                else if (d < start * 0.7f && !Ui.homeMenu && !Ui.edit) {
+                    ev.changes.forEach { it.consume() }
+                    Ui.homeMenu = true
+                    break
+                }
+            }
+        }
+    }
+}

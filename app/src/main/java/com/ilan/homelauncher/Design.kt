@@ -44,7 +44,13 @@ fun DesignScreen() {
     Column(Modifier.fillMaxSize().background(GlassStrong).statusBarsPadding().navigationBarsPadding()) {
         Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
             Text("🎨 עיצוב", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f).padding(start = 6.dp))
-            RoundBtn(Icons.Default.Close, "סגירה") { Ui.home() }
+            val ctxS = androidx.compose.ui.platform.LocalContext.current
+            Pill("💾 שמירה", bg = Look.accentColor) {
+                val ok = Look.saveNow() && Store.saveNow()
+                Apps.toast(ctxS, if (ok) "השינויים נשמרו ✓" else "השמירה נכשלה – נסה שוב"); if (ok) Ui.home()
+            }
+            Spacer(Modifier.width(8.dp))
+            RoundBtn(Icons.Default.Close, "סגירה") { Look.saveNow(); Ui.home() }
         }
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 14.dp)) {
             Preview()
@@ -67,6 +73,7 @@ fun DesignScreen() {
 
             SectionTitle("סמלים")
             SliderRow("גודל סמלים", "${Look.iconSize}", Look.iconSize.toFloat(), 40f..72f) { ch { Look.iconSize = it.toInt() } }
+            Toggle("הקטנה אוטומטית רק כשדף לא נכנס במסך", Look.autoFit) { ch { Look.autoFit = it } }
             Text("צורה", color = Color.White, fontSize = 14.sp)
             Chips(Look.shapes, Look.shape) { ch { Look.shape = it } }
             Text("אפליקציות בשורה", color = Color.White, fontSize = 14.sp, modifier = Modifier.padding(top = 6.dp))

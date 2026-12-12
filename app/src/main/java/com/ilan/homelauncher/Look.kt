@@ -91,7 +91,8 @@ object Look {
     var timeBg by mutableStateOf(false)        // background gets darker / warmer towards the evening
     var accentAuto by mutableStateOf(false)    // accent color taken from the wallpaper
     var wallColor by mutableStateOf(0)         // (filled from the wallpaper on resume)
-    var clockColor by mutableStateOf(0)        // 0 white, 1 soft see-through, 2 accent / wallpaper color        // apps shown on a folder icon: 4 (2×2) or 9 (3×3)
+    var clockColor by mutableStateOf(0)
+    var autoFit by mutableStateOf(true)        // shrink icons only when a page would not fit        // 0 white, 1 soft see-through, 2 accent / wallpaper color        // apps shown on a folder icon: 4 (2×2) or 9 (3×3)
 
     fun init(c: Context) {
         p = c.applicationContext.getSharedPreferences("look", Context.MODE_PRIVATE)
@@ -107,7 +108,7 @@ object Look {
         .put("haptics", haptics).put("swipeNotif", swipeNotif).put("lockLayout", lockLayout).put("autoAdd", autoAdd).put("folderCols", folderCols)
         .put("badges", badges).put("singleMode", singleMode).put("fixedTop", fixedTop).put("clockStyle", clockStyle)
         .put("folderLook", folderLook).put("folderGrid", folderGrid)
-        .put("timeBg", timeBg).put("accentAuto", accentAuto).put("clockColor", clockColor)
+        .put("timeBg", timeBg).put("accentAuto", accentAuto).put("clockColor", clockColor).put("autoFit", autoFit)
 
     fun load(j: JSONObject) {
         font = j.optInt("font", 0).coerceIn(0, fonts.size - 1)
@@ -134,9 +135,16 @@ object Look {
         fixedTop = j.optBoolean("fixedTop", true); clockStyle = j.optInt("clockStyle", 0).coerceIn(0, 2)
         folderLook = j.optInt("folderLook", 2).coerceIn(0, 2); folderGrid = if (j.optInt("folderGrid", 4) == 9) 9 else 4
         timeBg = j.optBoolean("timeBg", false); accentAuto = j.optBoolean("accentAuto", false); clockColor = j.optInt("clockColor", 0).coerceIn(0, 2)
+        autoFit = j.optBoolean("autoFit", true)
     }
 
     fun save() { p.edit().putString("all", toJson().toString()).apply() }
+    /** Saved right now (not in the background); true if it really is in storage */
+    fun saveNow(): Boolean {
+        val j = toJson().toString()
+        p.edit().putString("all", j).commit()
+        return p.getString("all", "") == j
+    }
     fun reset() { load(JSONObject()); save() }
 
     /** Ready-made looks */

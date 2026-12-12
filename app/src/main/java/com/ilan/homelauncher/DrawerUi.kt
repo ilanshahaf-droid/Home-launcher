@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -105,6 +106,9 @@ fun DrawerScreen() {
                 is PickTarget.Into -> "הקש על אפליקציות כדי להוסיף / להוריד מ\"${Store.folder(pick.folder)?.name ?: ""}\" · ✓ לסיום"
             },
             color = Accent, fontWeight = FontWeight.Bold, fontSize = 16.sp, modifier = Modifier.padding(start = 18.dp, top = 12.dp))
+        Box(Modifier.fillMaxWidth().height(30.dp), contentAlignment = Alignment.Center) {
+            Box(Modifier.size(width = 44.dp, height = 5.dp).clip(CircleShape).background(Color(0x88FFFFFF)))
+        }
         if (pick == null) Text("טיפ: לחיצה ארוכה על אפליקציה וגרירה מניחה אותה ישר במסך הבית או בסרגל התחתון",
             color = Soft, fontSize = 12.sp, modifier = Modifier.padding(start = 18.dp, top = 10.dp))
         Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically) {

@@ -135,6 +135,11 @@ object Store {
     }
 
     fun save() { p.edit().putString("all", toJson().toString()).apply() }
+    fun saveNow(): Boolean {
+        val j = toJson().toString()
+        p.edit().putString("all", j).commit()
+        return p.getString("all", "") == j
+    }
 
     // ---------- edits ----------
     fun pagesOf(m: Mode): List<Page> = pages[m]?.takeIf { it.isNotEmpty() } ?: listOf(Page())

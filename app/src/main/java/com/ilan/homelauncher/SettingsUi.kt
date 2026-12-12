@@ -111,7 +111,12 @@ fun SettingsScreen() {
     Column(Modifier.fillMaxSize().background(GlassStrong).statusBarsPadding().navigationBarsPadding().imePadding()) {
         Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
             Text("הגדרות · הבית שלי", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f).padding(start = 6.dp))
-            RoundBtn(Icons.Default.Close, "סגירה") { Ui.home() }
+            Pill("💾 שמירה", bg = Look.accentColor) {
+                val ok = Store.saveNow() && Look.saveNow()
+                Apps.toast(c, if (ok) "השינויים נשמרו ✓" else "השמירה נכשלה – נסה שוב"); if (ok) Ui.home()
+            }
+            Spacer(Modifier.width(8.dp))
+            RoundBtn(Icons.Default.Close, "סגירה") { Store.saveNow(); Ui.home() }
         }
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 14.dp)) {
             Box2 {
