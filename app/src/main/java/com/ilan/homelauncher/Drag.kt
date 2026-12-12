@@ -380,6 +380,7 @@ fun Modifier.animatePlacement(): Modifier = composed {
     var anim by remember { mutableStateOf<Animatable<IntOffset, AnimationVector2D>?>(null) }
     this.onPlaced { target = it.positionInParent().round() }
         .absoluteOffset {
+            if (!Drag.active) { anim = null; return@absoluteOffset IntOffset.Zero }
             val a = anim ?: Animatable(target, IntOffset.VectorConverter).also { anim = it }
             if (a.targetValue != target) scope.launch { a.animateTo(target, spring(stiffness = Spring.StiffnessMediumLow)) }
             a.value - target

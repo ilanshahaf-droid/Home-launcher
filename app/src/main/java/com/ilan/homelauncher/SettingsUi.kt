@@ -222,6 +222,37 @@ fun SettingsScreen() {
                     Pill("שחזור מקובץ", Modifier.weight(1f)) { importFile.launch(arrayOf("application/json", "text/plain", "*/*")) }
                 }
             }
+            SectionTitle("שחזור סידור קודם")
+            Box2 {
+                var showAll by remember { mutableStateOf(false) }
+                var ask by remember { mutableStateOf<Pair<Long, String>?>(null) }
+                val hist = remember { Store.history() }
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Pill("החזרת הדף הראשי לסדר של סמסונג", Modifier.fillMaxWidth(), bg = Accent) {
+                        Apps.toast(c, if (Store.restoreMainOrder()) "הדף הראשי חזר לסדר המקורי ✓" else "לא נמצאו האפליקציות של הדף הראשי")
+                    }
+                    Text("אם הסידור התבלגן – בחר איך הוא היה לפני כן:", color = Soft, fontSize = 13.sp)
+                    if (hist.isEmpty()) Text("עוד אין שינויים שמורים", color = Soft, fontSize = 13.sp)
+                    (if (showAll) hist else hist.take(5)).forEach { h ->
+                        Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(Color(0x14FFFFFF)).clickable { ask = h }
+                            .padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Text("לפני השינוי של " + android.text.format.DateFormat.format("dd.MM  HH:mm", h.first), color = Color.White,
+                                fontSize = 15.sp, modifier = Modifier.weight(1f))
+                            Text("↺ שחזור", color = Accent, fontSize = 14.sp)
+                        }
+                    }
+                    if (hist.size > 5 && !showAll) Pill("עוד ${hist.size - 5}") { showAll = true }
+                }
+                ask?.let { h ->
+                    androidx.compose.material3.AlertDialog(onDismissRequest = { ask = null }, containerColor = Color(0xFF172033),
+                        title = { Text("לשחזר את הסידור?") },
+                        text = { Text("הדפים, הסרגל התחתון והתיקיות יחזרו למצב של " + android.text.format.DateFormat.format("dd.MM HH:mm", h.first) +
+                            ". אפשר לבטל אחר כך מאותה רשימה.") },
+                        confirmButton = { androidx.compose.material3.TextButton(onClick = { Store.restore(h.second); ask = null; Apps.toast(c, "שוחזר ✓"); Ui.home() }) { Text("שחזור") } },
+                        dismissButton = { androidx.compose.material3.TextButton(onClick = { ask = null }) { Text("ביטול") } })
+                }
+            }
+
             SectionTitle("גיבוי לענן")
             Box2 {
                 var restoreCode by remember { mutableStateOf("") }

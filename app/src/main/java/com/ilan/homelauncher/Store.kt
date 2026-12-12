@@ -134,7 +134,58 @@ object Store {
         notes = j.optJSONObject("notes")?.let { nj -> nj.keys().asSequence().mapNotNull { k -> k.toIntOrNull()?.let { it to nj.optString(k) } }.toMap() } ?: emptyMap()
     }
 
-    fun save() { p.edit().putString("all", toJson().toString()).apply() }
+    fun save() {
+        val now = toJson().toString()
+        val prev = p.getString("all", null)
+        if (prev != null && prev != now) remember(prev)
+        p.edit().putString("all", now).apply()
+    }
+
+    /** The main page in the order of the Samsung screen it was copied from (apps added since go after them) */
+    val samsungMain = listOf("label:ממלא טפסים", "label:מטלות", "label:Claude", "label:Attenix", "label:PalGate", "label:OneDrive", "label:Spotify", "label:Drive", "label:Buy the way", "folder:fLinks", "label:גלריה", "label:מצלמה", "label:Chrome", "label:YouTube", "label:Waze", "label:חצי חצי", "label:התקציב", "label:מצב נהיגה", "label:Pocket Casts", "p1:com.ilan.contacts/ContactsWidget|מועדפים")
+    fun restoreMainOrder(): Boolean {
+        var any = false
+        for (m in Mode.entries) {
+            val i = mainOf(m)
+            val cur = pagesOf(m).getOrNull(i)?.apps ?: continue
+            val wanted = samsungMain.mapNotNull { k ->
+                when {
+                    k.startsWith("label:") -> Apps.byLabel(k.removePrefix("label:"))?.takeIf { it in cur }
+                    k.startsWith("p1:") -> { val l = k.substringAfter("|"); cur.firstOrNull { (it.startsWith("w1:") || it.startsWith("p1:")) && it.endsWith("|$l") } }
+                    else -> k.takeIf { it in cur }
+                }
+            }.distinct()
+            if (wanted.isEmpty()) continue
+            setApps(m, i, wanted + cur.filter { it !in wanted }); any = true
+        }
+        return any
+    }
+
+    // ---- layout history: the arrangement before each change, so a mess can be undone ----
+    private fun remember(prev: String) = runCatching {
+        val h = org.json.JSONArray(p.getString("history", "[]"))
+        val t = System.currentTimeMillis()
+        // several changes within half a minute count as one step (keep the state from before them)
+        if (h.length() > 0 && t - h.getJSONObject(h.length() - 1).optLong("t") < 30_000) return@runCatching
+        h.put(org.json.JSONObject().put("t", t).put("d", prev))
+        while (h.length() > 25) h.remove(0)
+        p.edit().putString("history", h.toString()).apply()
+    }
+    /** (time, layout) newest first */
+    fun history(): List<Pair<Long, String>> = runCatching {
+        val h = org.json.JSONArray(p.getString("history", "[]"))
+        (0 until h.length()).map { h.getJSONObject(it).let { o -> o.optLong("t") to o.optString("d") } }.reversed()
+    }.getOrDefault(emptyList())
+    fun restore(d: String) {
+        val cur = toJson().toString()
+        load(org.json.JSONObject(d), keepWidgets = true)
+        runCatching {   // the state being replaced goes into the history too, so a restore can be undone
+            val h = org.json.JSONArray(p.getString("history", "[]"))
+            h.put(org.json.JSONObject().put("t", System.currentTimeMillis()).put("d", cur))
+            while (h.length() > 25) h.remove(0)
+            p.edit().putString("history", h.toString()).putString("all", toJson().toString()).apply()
+        }
+    }
     fun saveNow(): Boolean {
         val j = toJson().toString()
         p.edit().putString("all", j).commit()
