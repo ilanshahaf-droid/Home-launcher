@@ -32,6 +32,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -128,6 +129,19 @@ fun DesignScreen() {
             SectionTitle("תיקיות")
             Chips(listOf("צבעוניות", "אפורות כמו בסמסונג", "זכוכית נקייה"), Look.folderLook) { ch { Look.folderLook = it } }
             Chips(listOf("תצוגה 2×2", "תצוגה 3×3"), if (Look.folderGrid == 9) 1 else 0) { ch { Look.folderGrid = if (it == 1) 9 else 4 } }
+            Text("צורה", color = Color.White, fontSize = 14.sp)
+            Chips(listOf("מעוגלת", "עיגול", "ריבוע", "כמו הסמלים"), Look.folderShape) { ch { Look.folderShape = it } }
+            Text("מסגרת", color = Color.White, fontSize = 14.sp)
+            Chips(listOf("בלי", "דקה", "בולטת"), Look.folderBorder) { ch { Look.folderBorder = it } }
+            val fa = if (Look.folderAlpha >= 0f) Look.folderAlpha else -1f
+            SliderRow("שקיפות", if (fa < 0f) "לפי הסגנון" else "${(fa * 100).toInt()}%", if (fa < 0f) 0.4f else fa, 0.05f..1f) { ch { Look.folderAlpha = it } }
+            Text("גוון", color = Color.White, fontSize = 14.sp)
+            val tints = listOf(0L, 0xFFFFFFFF, 0xFFB9BCC2, 0xFF1F2937, 0xFF6366F1, 0xFF3B82F6, 0xFF14B8A6, 0xFF22C55E, 0xFFEAB308, 0xFFF97316, 0xFFEC4899)
+            Swatches(tints.map { if (it == 0L) Brush.linearGradient(listOf(Color(0xFF888888), Color(0xFF333333))) else SolidColor(Color(it)) },
+                tints.indexOf(Look.folderTint).coerceAtLeast(0)) { ch { Look.folderTint = tints[it] } }
+            Text("תיקייה פתוחה", color = Color.White, fontSize = 14.sp)
+            Chips(listOf("רשימה נגללת", "עמודים (החלקה לצדדים)"), if (Look.folderPaged) 1 else 0) { ch { Look.folderPaged = it == 1 } }
+            Pill("איפוס סגנון התיקיות", bg = Color(0x1FFFFFFF)) { ch { Look.folderBorder = if (Look.folderLook == 2) 1 else 0; Look.folderAlpha = -1f; Look.folderTint = 0L; Look.folderShape = 0 } }
 
             SectionTitle("פריסה והתנהגות")
             Text("אפליקציות בשורה בתיקייה", color = Color.White, fontSize = 14.sp)

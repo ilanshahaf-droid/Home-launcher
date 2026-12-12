@@ -146,7 +146,36 @@ fun FolderDialog() {
             Spacer(Modifier.size(14.dp))
             if (apps.isEmpty()) Text("התיקייה ריקה · ⋯ ← הוספה", color = Soft, fontSize = 14.sp,
                 modifier = Modifier.fillMaxWidth().padding(vertical = 24.dp), textAlign = TextAlign.Center)
-            Column(Modifier.heightIn(max = 440.dp).verticalScroll(rememberScrollState()),
+            val cell: @Composable (String, Modifier) -> Unit = { k, m ->
+                Box(m.clip(RoundedCornerShape(16.dp))
+                    .background(if (sel == k) Look.accentColor.copy(alpha = 0.3f) else Color.Transparent)
+                    .combinedClickable(onClick = { if (sel != null) sel = null else { close(); Apps.open(c, k) } },
+                        onLongClick = { sel = if (sel == k) null else k }),
+                    contentAlignment = Alignment.Center) {
+                    AppIcon(k, size = 54.dp, label = true, interactive = false)
+                }
+            }
+            if (Look.folderPaged && apps.size > Look.folderCols * 4) {
+                // pages side by side (4 rows each) with dots, like Samsung
+                val pages = apps.chunked(Look.folderCols * 4)
+                val fps = androidx.compose.foundation.pager.rememberPagerState { pages.size }
+                androidx.compose.foundation.pager.HorizontalPager(fps, Modifier.fillMaxWidth(), verticalAlignment = Alignment.Top) { pi ->
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        pages[pi].chunked(Look.folderCols).forEach { row ->
+                            Row(Modifier.fillMaxWidth()) {
+                                row.forEach { k -> cell(k, Modifier.weight(1f)) }
+                                repeat(Look.folderCols - row.size) { Spacer(Modifier.weight(1f)) }
+                            }
+                        }
+                    }
+                }
+                Row(Modifier.fillMaxWidth().padding(top = 10.dp), horizontalArrangement = Arrangement.Center) {
+                    repeat(pages.size) { d ->
+                        Box(Modifier.padding(horizontal = 4.dp).size(7.dp).clip(CircleShape)
+                            .background(if (fps.currentPage == d) Color.White else Color(0x55FFFFFF)))
+                    }
+                }
+            } else Column(Modifier.heightIn(max = 440.dp).verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 apps.chunked(Look.folderCols).forEach { row ->
                     Row(Modifier.fillMaxWidth()) {

@@ -98,6 +98,11 @@ object Look {
     var clockStyle by mutableStateOf(0)        // 0 light, 1 bold serif italic (Samsung-like), 2 bold round
     var folderLook by mutableStateOf(2)        // 0 colored, 1 grey like Samsung, 2 clean glass
     var folderGrid by mutableStateOf(4)
+    var folderBorder by mutableStateOf(1)      // 0 none, 1 thin, 2 bold
+    var folderAlpha by mutableStateOf(-1f)     // -1 = as the style says
+    var folderTint by mutableStateOf(0L)       // 0 = as the style says
+    var folderShape by mutableStateOf(0)       // 0 rounded, 1 circle, 2 square-ish, 3 like the app icons
+    var folderPaged by mutableStateOf(false)   // an open folder: scrolling list, or pages side by side
     var timeBg by mutableStateOf(false)        // background gets darker / warmer towards the evening
     var accentAuto by mutableStateOf(false)    // accent color taken from the wallpaper
     var wallColor by mutableStateOf(0)         // (filled from the wallpaper on resume)
@@ -120,6 +125,8 @@ object Look {
         .put("haptics", haptics).put("swipeNotif", swipeNotif).put("lockLayout", lockLayout).put("autoAdd", autoAdd).put("folderCols", folderCols)
         .put("badges", badges).put("singleMode", singleMode).put("fixedTop", fixedTop).put("clockStyle", clockStyle)
         .put("folderLook", folderLook).put("folderGrid", folderGrid)
+        .put("folderBorder", folderBorder).put("folderAlpha", folderAlpha.toDouble()).put("folderTint", folderTint)
+        .put("folderShape", folderShape).put("folderPaged", folderPaged)
         .put("timeBg", timeBg).put("accentAuto", accentAuto).put("clockColor", clockColor).put("autoFit", autoFit)
 
     fun load(j: JSONObject) {
@@ -151,6 +158,9 @@ object Look {
         badges = j.optInt("badges", 2).coerceIn(0, 2); singleMode = j.optBoolean("singleMode", false)
         fixedTop = j.optBoolean("fixedTop", true); clockStyle = j.optInt("clockStyle", 0).coerceIn(0, 2)
         folderLook = j.optInt("folderLook", 2).coerceIn(0, 2); folderGrid = if (j.optInt("folderGrid", 4) == 9) 9 else 4
+        folderBorder = j.optInt("folderBorder", if (folderLook == 2) 1 else 0).coerceIn(0, 2)
+        folderAlpha = j.optDouble("folderAlpha", -1.0).toFloat(); folderTint = j.optLong("folderTint", 0L)
+        folderShape = j.optInt("folderShape", 0).coerceIn(0, 3); folderPaged = j.optBoolean("folderPaged", false)
         timeBg = j.optBoolean("timeBg", false); accentAuto = j.optBoolean("accentAuto", false); clockColor = j.optInt("clockColor", 0).coerceIn(0, 2)
         autoFit = j.optBoolean("autoFit", true)
     }
