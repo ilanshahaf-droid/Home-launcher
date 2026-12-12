@@ -252,7 +252,12 @@ object Apps {
                 return
             }
             val e = all.firstOrNull { it.key == key } ?: run { toast(c, "האפליקציה לא מותקנת"); return }
-            la(c).startMainActivity(ComponentName(e.pkg, e.cls), Process.myUserHandle(), null, null)
+            val r = Drag.icons.values.firstOrNull { it.key == key }?.rect
+            val src = r?.let { android.graphics.Rect(it.left.toInt(), it.top.toInt(), it.right.toInt(), it.bottom.toInt()) }
+            val view = (c as? android.app.Activity)?.window?.decorView
+            val opts = if (view != null && src != null)
+                android.app.ActivityOptions.makeClipRevealAnimation(view, src.left, src.top, src.width(), src.height()).toBundle() else null
+            la(c).startMainActivity(ComponentName(e.pkg, e.cls), Process.myUserHandle(), src, opts)
         } catch (e: Exception) { toast(c, "לא ניתן לפתוח") }
     }
 

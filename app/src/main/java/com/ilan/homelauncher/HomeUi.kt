@@ -158,7 +158,12 @@ fun HomeScreen(act: MainActivity) {
                 }
             }
             HorizontalPager(ps, Modifier.weight(1f).fillMaxWidth().onGloballyPositioned { Drag.pagerRect = it.boundsInRoot() },
-                beyondViewportPageCount = 1) { i -> if (i < count) PageContent(act, mode, i) else AddPage(mode, ps) }
+                beyondViewportPageCount = 1,
+                // a light flick is enough to turn the page, and it lands softly without a bounce
+                flingBehavior = androidx.compose.foundation.pager.PagerDefaults.flingBehavior(ps,
+                    snapAnimationSpec = androidx.compose.animation.core.spring(dampingRatio = 1f, stiffness = 500f),
+                    snapPositionalThreshold = 0.22f),
+                key = { it }) { i -> if (i < count) PageContent(act, mode, i) else AddPage(mode, ps) }
             // the dots row is also the way into the home menu (tap), so it is reachable even when a page is full
             if (Look.showDots) Row(Modifier.fillMaxWidth().clickable(interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
                     indication = null) { if (!Ui.edit) Ui.homeMenu = true }.padding(vertical = 6.dp),
@@ -231,7 +236,9 @@ private fun PageContent(act: MainActivity, mode: Mode, i: Int) {
         val estimate = if (Look.autoFit) (perRow - 12f - labelH).coerceIn(34f, Look.iconSize.toFloat()) else Look.iconSize.toFloat()
         // the estimate is then corrected by measuring: while the content is taller than the page, icons shrink a little more
         val viewH = constraints.maxHeight
-        var fix by remember(keys.size, widgetsH, Look.iconSize, Look.textScale, Look.labels, Store.cols) { mutableFloatStateOf(0f) }
+        // remembered across swipes, so a page that was already fitted is not measured again while sliding in
+        val sig = "$mode/$i/${keys.size}/$widgetsH/${Look.iconSize}/${Look.textScale}/${Look.labels}/${Store.cols}/$viewH"
+        var fix by remember(sig) { mutableFloatStateOf(FitCache.map[sig] ?: 0f) }
         val iconFit = (estimate - fix).coerceAtLeast(34f)
         val dens = LocalDensity.current.density
         Column(Modifier.fillMaxSize().nestedScroll(DrawerMotion.homeConnection).nestedScroll(conn).verticalScroll(scroll)
@@ -241,8 +248,8 @@ private fun PageContent(act: MainActivity, mode: Mode, i: Int) {
                 // shrink while too tall, grow back while there is spare room (never above the chosen size)
                 val over = (sz.height - viewH) / dens
                 if (!Look.autoFit) { if (fix != 0f) fix = 0f; return@onSizeChanged }
-                if (over > 1f && iconFit > 34f) fix += (over / n + 0.5f)
-                else if (over < -10f && fix > 0f) fix = (fix + over / n * 0.8f).coerceAtLeast(0f)
+                // only ever shrinks (from the chosen size), so it settles in a step or two and never pumps up and down
+                if (over > 1f && iconFit > 34f) { fix += (over / n + 0.5f); FitCache.map[sig] = fix }
             }) {
                 rows.forEach { row -> WidgetRow(row, mode, i) }
                 FavGrid(mode, i, Drag.appsFor(mode, i) ?: page.apps, iconFit.dp)
@@ -634,3 +641,5 @@ private fun Modifier.pinchToMenu(): Modifier = pointerInput(Unit) {
         }
     }
 }
+
+object FitCache { val map = HashMap<String, Float>() }
