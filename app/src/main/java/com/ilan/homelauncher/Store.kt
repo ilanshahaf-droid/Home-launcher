@@ -104,7 +104,7 @@ object Store {
         if (i < 0 || j !in l.indices) return
         l.removeAt(i); l.add(j, k); setFavs(m, l)
     }
-    fun setDock(l: List<String>) { dock = l.distinct().take(5); save() }
+    fun updateDock(l: List<String>) { dock = l.distinct().take(5); save() }
     fun hide(pkg: String) { hidden = hidden + pkg; save() }
     fun unhide(pkg: String) { hidden = hidden - pkg; save() }
 
@@ -119,7 +119,7 @@ object Store {
         val w = l.removeAt(i); l.add(j, w); widgets = widgets + (m to l); save()
     }
     fun setShowCal(m: Mode, b: Boolean) { showCal = showCal + (m to b); save() }
-    fun setRules(l: List<Rule>) { rules = l; save() }
+    fun updateRules(l: List<Rule>) { rules = l; save() }
 
     // ---------- mode ----------
     private fun minutes(c: Calendar) = c.get(Calendar.HOUR_OF_DAY) * 60 + c.get(Calendar.MINUTE)
@@ -155,7 +155,7 @@ object Store {
         save()
     }
 
-    fun setAuto(b: Boolean) {
+    fun changeAuto(b: Boolean) {
         val cur = mode()
         auto = b
         if (b) { manualMode = null; manualUntil = 0 } else { manualMode = cur; manualUntil = Long.MAX_VALUE }

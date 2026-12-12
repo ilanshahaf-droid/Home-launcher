@@ -114,13 +114,13 @@ fun SettingsScreen() {
             SectionTitle("מצב עבודה / בית")
             Box2 {
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    ToggleRow("מעבר אוטומטי לפי הלו״ז", "בשעות שלמטה המסך עובר למצב עבודה", Store.auto) { Store.setAuto(it) }
+                    ToggleRow("מעבר אוטומטי לפי הלו״ז", "בשעות שלמטה המסך עובר למצב עבודה", Store.auto) { Store.changeAuto(it) }
                     Store.rules.forEachIndexed { i, r -> RuleRow(i, r) }
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Pill("＋ שעות עבודה", Modifier.weight(1f)) {
-                            Store.setRules(Store.rules + Rule(Calendar.SUNDAY, 9 * 60, 14 * 60, "עבודה"))
+                            Store.updateRules(Store.rules + Rule(Calendar.SUNDAY, 9 * 60, 14 * 60, "עבודה"))
                         }
-                        Pill("איפוס ללו״ז שלי", Modifier.weight(1f)) { Store.setRules(Store.defaultRules) }
+                        Pill("איפוס ללו״ז שלי", Modifier.weight(1f)) { Store.updateRules(Store.defaultRules) }
                     }
                 }
             }
@@ -186,7 +186,7 @@ fun SettingsScreen() {
 
 @Composable
 private fun RuleRow(i: Int, r: Rule) {
-    fun set(n: Rule) = Store.setRules(Store.rules.toMutableList().also { it[i] = n })
+    fun set(n: Rule) = Store.updateRules(Store.rules.toMutableList().also { it[i] = n })
     Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(Color(0x14FFFFFF)).padding(8.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Pill("יום ${dayNames[r.day] ?: "?"}") { set(r.copy(day = if (r.day >= Calendar.SATURDAY) Calendar.SUNDAY else r.day + 1)) }
@@ -199,7 +199,7 @@ private fun RuleRow(i: Int, r: Rule) {
             Text(hhmm(r.to), color = Color.White, fontSize = 14.sp)
             SmallBtn("+") { set(r.copy(to = (r.to + 30).coerceAtMost(24 * 60))) }
             Spacer(Modifier.weight(1f))
-            IconButton(onClick = { Store.setRules(Store.rules.filterIndexed { j, _ -> j != i }) }) {
+            IconButton(onClick = { Store.updateRules(Store.rules.filterIndexed { j, _ -> j != i }) }) {
                 Icon(Icons.Default.Delete, "מחיקה", tint = Color(0xFFF87171))
             }
         }

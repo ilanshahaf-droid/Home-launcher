@@ -74,7 +74,7 @@ fun DrawerScreen() {
     fun chosen(key: String) {
         when (pick) {
             is PickTarget.Fav -> Store.addFav(pick.m, key)
-            PickTarget.Dock -> if (Store.dock.size < 5) Store.setDock(Store.dock + key) else Apps.toast(c, "בסרגל יש כבר 5 אפליקציות")
+            PickTarget.Dock -> if (Store.dock.size < 5) Store.updateDock(Store.dock + key) else Apps.toast(c, "בסרגל יש כבר 5 אפליקציות")
             null -> Apps.open(c, key)
         }
         if (pick != null) Ui.home() else { Ui.drawerQuery = "" ; Ui.screen = Screen.HOME }

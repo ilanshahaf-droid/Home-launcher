@@ -113,7 +113,7 @@ object Apps {
         Store.setFavs(Mode.WORK, listOfNotNull(reminders, "web:My-Forms/", gmail, cal, whatsapp, contacts, vault, waze))
         Store.setFavs(Mode.HOME, listOfNotNull(reminders, "web:House-manager/", "web:My-budget-new/", "web:Family-work/",
             whatsapp, spotify, "web:Vacation-album/", car))
-        Store.setDock(listOfNotNull(phone, messages, chrome, camera))
+        Store.updateDock(listOfNotNull(phone, messages, chrome, camera))
         Store.seeded = true; Store.save()
     }
 

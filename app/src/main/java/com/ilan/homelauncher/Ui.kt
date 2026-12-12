@@ -146,8 +146,8 @@ fun AppMenu() {
     }
     for (m in Mode.entries) if (key !in (Store.favs[m] ?: emptyList()))
         item("＋  הוספה למסך ה${m.title}") { Store.addFav(m, key) }
-    if (from is PickTarget.Dock) item("✕  הסרה מהסרגל התחתון") { Store.setDock(Store.dock - key) }
-    else if (key !in Store.dock && Store.dock.size < 5) item("＋  הוספה לסרגל התחתון") { Store.setDock(Store.dock + key) }
+    if (from is PickTarget.Dock) item("✕  הסרה מהסרגל התחתון") { Store.updateDock(Store.dock - key) }
+    else if (key !in Store.dock && Store.dock.size < 5) item("＋  הוספה לסרגל התחתון") { Store.updateDock(Store.dock + key) }
     if (pkg != null) {
         item("ⓘ  פרטי האפליקציה") { Apps.info(c, pkg) }
         if (from == null) item("◌  הסתרה מרשימת האפליקציות") { Store.hide(pkg) }
