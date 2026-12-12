@@ -112,6 +112,8 @@ object Apps {
         val n = norm(name); if (n.isEmpty()) return null
         all.firstOrNull { norm(it.label) == n }?.let { return it.key }
         web.firstOrNull { norm(it.name) == n }?.let { return it.key }
+        // the site names on the old home screen can be a bit different ("התקציב", "מסך בית")
+        web.firstOrNull { val w = norm(it.name); n.endsWith(w) || w.startsWith(n) || n.startsWith(w) }?.let { return it.key }
         val starts = all.filter { norm(it.label).startsWith(n) || n.startsWith(norm(it.label)) }
         if (starts.size == 1) return starts[0].key
         val cont = all.filter { norm(it.label).contains(n) }
