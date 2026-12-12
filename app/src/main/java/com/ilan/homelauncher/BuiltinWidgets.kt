@@ -85,7 +85,40 @@ private fun ClockWidget(h: Int) {
         Text(SimpleDateFormat("HH:mm", heb).format(Date(now)), color = Color.White, fontSize = big.sp, style = style, maxLines = 1)
         Text(SimpleDateFormat("EEEE, d MMMM", heb).format(Date(now)), color = Color(0xDDFFFFFF), fontSize = (big * 0.3f).coerceIn(14f, 30f).sp,
             style = LocalTextStyle.current.copy(shadow = textShadow, letterSpacing = 2.sp))
+        ContextLine(now)
     }
+}
+
+/**
+ * Under the big clock: where you are in the day — "💼 עבודה · מערך הפרחים עד 18:00 · הבא: ועדה 13:00".
+ * Tap = switch home / work (until the end of the day).
+ */
+@Composable
+private fun ContextLine(now: Long) {
+    val c = LocalContext.current
+    val next by produceState<Ev?>(null, now / 300_000L, Ui.resumed) {
+        value = withContext(Dispatchers.IO) { Data.events(c, max = 6, days = 1).firstOrNull { !it.allDay && it.end > System.currentTimeMillis() } }
+    }
+    val mode = Store.mode(now)
+    val parts = mutableListOf<String>()
+    if (!Look.singleMode) {
+        val rule = Store.activeRule(now)
+        parts += if (mode == Mode.WORK) "💼 " + (rule?.let { "${it.label} עד %02d:%02d".format(it.to / 60, it.to % 60) } ?: "עבודה") else "🏠 בית"
+    }
+    next?.let { e ->
+        val today = java.util.Calendar.getInstance().apply { timeInMillis = now }.get(java.util.Calendar.DAY_OF_YEAR) ==
+            java.util.Calendar.getInstance().apply { timeInMillis = e.begin }.get(java.util.Calendar.DAY_OF_YEAR)
+        val t = if (e.begin <= now) "עכשיו: " + e.title else (if (today) "" else "מחר ") + SimpleDateFormat("HH:mm", heb).format(Date(e.begin)) + " " + e.title
+        parts += t
+    }
+    if (parts.isEmpty()) return
+    Text(parts.joinToString("  ·  "), color = Color.White, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
+        style = LocalTextStyle.current.copy(shadow = textShadow),
+        modifier = Modifier.padding(top = 8.dp).clip(RoundedCornerShape(16.dp)).background(Color(0x33000000))
+            .clickable {
+                if (!Look.singleMode) Store.pickMode(if (mode == Mode.WORK) Mode.HOME else Mode.WORK)
+                else next?.let { Data.openEvent(c, it) }
+            }.padding(horizontal = 12.dp, vertical = 5.dp))
 }
 
 @Composable
