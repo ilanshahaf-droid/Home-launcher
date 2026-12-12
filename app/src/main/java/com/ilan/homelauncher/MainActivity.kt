@@ -18,7 +18,7 @@ import androidx.compose.ui.unit.LayoutDirection
 enum class Screen { HOME, DRAWER, SETTINGS, PICK_WIDGET }
 
 /** Where an app picked in the drawer goes */
-sealed class PickTarget { data class Fav(val m: Mode) : PickTarget(); data object Dock : PickTarget() }
+sealed class PickTarget { data class Fav(val m: Mode, val page: Int) : PickTarget(); data object Dock : PickTarget() }
 
 object Ui {
     var screen by mutableStateOf(Screen.HOME)
@@ -26,6 +26,7 @@ object Ui {
     var pick by mutableStateOf<PickTarget?>(null)
     var menuFor by mutableStateOf<String?>(null)     // long-pressed app key
     var widgetMode by mutableStateOf(Mode.HOME)      // mode a new widget is added to
+    var widgetPage by mutableIntStateOf(0)           // ...and its page
     var homePressed by mutableIntStateOf(0)          // bumps when Home is pressed while we are in front
     var resumed by mutableIntStateOf(0)              // bumps on every resume (refresh calendar etc.)
     var drawerQuery by mutableStateOf("")

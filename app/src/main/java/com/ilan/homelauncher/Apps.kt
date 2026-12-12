@@ -26,32 +26,32 @@ import java.util.concurrent.ConcurrentHashMap
 data class AppEntry(val key: String, val pkg: String, val cls: String, val label: String)
 
 /** One of Ilan's web apps (opened in its installed web-app through סדר יום, like מסך בית אחד does) */
-data class WebApp(val path: String, val name: String, val color: Long) { val key get() = "web:$path" }
+data class WebApp(val path: String, val name: String, val color: Long, val icon: Int = 0) { val key get() = "web:$path" }
 
 /** What a tile on screen shows */
-data class Tile(val key: String, val label: String, val pkg: String?, val color: Color, val web: Boolean)
+data class Tile(val key: String, val label: String, val pkg: String?, val color: Color, val web: Boolean, val iconRes: Int = 0)
 
 object Apps {
     const val GH = "https://ilanshahaf-droid.github.io/"
 
     val web = listOf(
-        WebApp("My-budget-new/", "תקציב", 0xFF16A34A),
-        WebApp("House-manager/", "משק בית", 0xFFF97316),
-        WebApp("Home-hub/", "מסך בית אחד", 0xFF4F46E5),
-        WebApp("Hetzi-hetzi/", "חצי חצי", 0xFFDB2777),
-        WebApp("Ayala-save-money/", "הקופה", 0xFFD97706),
-        WebApp("Family-work/", "מטלות", 0xFF0D9488),
-        WebApp("Vacation-album/", "הזכרונות", 0xFF9333EA),
-        WebApp("Where-to-go/", "לאן יוצאים", 0xFF65A30D),
-        WebApp("My-Forms/", "ממלא טפסים", 0xFF2563EB),
-        WebApp("My-Forms/consent/", "הסכמת הורים", 0xFF0891B2),
+        WebApp("My-budget-new/", "תקציב", 0xFF16A34A, R.drawable.wa_budget),
+        WebApp("House-manager/", "משק בית", 0xFFF97316, R.drawable.wa_house),
+        WebApp("Home-hub/", "מסך בית אחד", 0xFF4F46E5, R.drawable.wa_hub),
+        WebApp("Hetzi-hetzi/", "חצי חצי", 0xFFDB2777, R.drawable.wa_hetzi),
+        WebApp("Ayala-save-money/", "הקופה", 0xFFD97706, R.drawable.wa_kupa),
+        WebApp("Family-work/", "מטלות", 0xFF0D9488, R.drawable.wa_chores),
+        WebApp("Vacation-album/", "הזכרונות", 0xFF9333EA, R.drawable.wa_album),
+        WebApp("Where-to-go/", "לאן יוצאים", 0xFF65A30D, R.drawable.wa_where),
+        WebApp("My-Forms/", "ממלא טפסים", 0xFF2563EB, R.drawable.wa_forms),
+        WebApp("My-Forms/consent/", "הסכמת הורים", 0xFF0891B2, R.drawable.wa_consent),
         WebApp("Haifa-guide/", "מדריך חיפה", 0xFF0891B2),
         WebApp("Be-Healthy/", "בריאות בפשטות", 0xFFE11D48),
-        WebApp("streaming-app/", "מה לצפות?", 0xFF475569),
-        WebApp("Family-games/", "משחקים", 0xFF7C3AED),
+        WebApp("streaming-app/", "מה לצפות?", 0xFF475569, R.drawable.wa_streaming),
+        WebApp("Family-games/", "משחקים", 0xFF7C3AED, R.drawable.wa_games),
         WebApp("Down-to-the-bone/", "עד העצם", 0xFFB45309),
-        WebApp("English-learning/", "מילון בדרך", 0xFF0D9488),
-        WebApp("My-apps/", "האפליקציות שלי", 0xFF334155),
+        WebApp("English-learning/", "מילון בדרך", 0xFF0D9488, R.drawable.wa_english),
+        WebApp("My-apps/", "האפליקציות שלי", 0xFF334155, R.drawable.wa_myapps),
     )
     private val webByKey = web.associateBy { it.key }
 
@@ -110,15 +110,15 @@ object Apps {
         val waze = firstOf("com.waze", "com.google.android.apps.maps")
         val car = firstOf("com.ilan.carlauncher")
         val vault = firstOf("com.ilan.vault")
-        Store.setFavs(Mode.WORK, listOfNotNull(reminders, "web:My-Forms/", gmail, cal, whatsapp, contacts, vault, waze))
-        Store.setFavs(Mode.HOME, listOfNotNull(reminders, "web:House-manager/", "web:My-budget-new/", "web:Family-work/",
+        Store.setApps(Mode.WORK, 0, listOfNotNull(reminders, "web:My-Forms/", gmail, cal, whatsapp, contacts, vault, waze))
+        Store.setApps(Mode.HOME, 0, listOfNotNull(reminders, "web:House-manager/", "web:My-budget-new/", "web:Family-work/",
             whatsapp, spotify, "web:Vacation-album/", car))
         Store.updateDock(listOfNotNull(phone, messages, chrome, camera))
         Store.seeded = true; Store.save()
     }
 
     fun tile(key: String): Tile? = when {
-        key.startsWith("web:") -> webByKey[key]?.let { Tile(key, it.name, null, Color(it.color), true) }
+        key.startsWith("web:") -> webByKey[key]?.let { Tile(key, it.name, null, Color(it.color), true, it.icon) }
         else -> all.firstOrNull { it.key == key }?.let { Tile(key, it.label, it.pkg, Color(0xFF334155), false) }
     }
 

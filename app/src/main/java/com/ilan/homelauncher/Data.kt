@@ -16,12 +16,12 @@ data class Person(val id: Long, val lookup: String, val name: String, val phone:
 object Data {
     fun has(c: Context, perm: String) = c.checkSelfPermission(perm) == PackageManager.PERMISSION_GRANTED
 
-    /** Events from now until the end of tomorrow (all-day events of today included) */
-    fun events(c: Context, max: Int = 6): List<Ev> {
+    /** Events from now until the end of the coming [days] days (all-day events of today included) */
+    fun events(c: Context, max: Int = 30, days: Int = 7): List<Ev> {
         if (!has(c, Manifest.permission.READ_CALENDAR)) return emptyList()
         val now = System.currentTimeMillis()
         val cal = java.util.Calendar.getInstance().apply {
-            add(java.util.Calendar.DAY_OF_YEAR, 2)
+            add(java.util.Calendar.DAY_OF_YEAR, days)
             set(java.util.Calendar.HOUR_OF_DAY, 0); set(java.util.Calendar.MINUTE, 0); set(java.util.Calendar.SECOND, 0)
         }
         val uri = CalendarContract.Instances.CONTENT_URI.buildUpon().also {

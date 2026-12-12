@@ -17,6 +17,7 @@ object Widgets {
 
     private var pendingId = -1
     private var pendingMode = Mode.HOME
+    private var pendingPage = 0
 
     fun init(c: Context) {
         if (::host.isInitialized) return
@@ -38,9 +39,9 @@ object Widgets {
         return (info.minHeight / d).toInt().coerceIn(90, 420)
     }
 
-    fun add(a: Activity, info: AppWidgetProviderInfo, mode: Mode) {
+    fun add(a: Activity, info: AppWidgetProviderInfo, mode: Mode, page: Int) {
         val id = host.allocateAppWidgetId()
-        pendingId = id; pendingMode = mode
+        pendingId = id; pendingMode = mode; pendingPage = page
         if (mgr.bindAppWidgetIdIfAllowed(id, info.provider)) configure(a, id, info)
         else runCatching {
             @Suppress("DEPRECATION")
@@ -58,7 +59,7 @@ object Widgets {
 
     private fun finish(c: Context, id: Int) {
         val info = mgr.getAppWidgetInfo(id) ?: run { host.deleteAppWidgetId(id); return }
-        Store.addWidget(pendingMode, WidgetRef(id, defaultHeight(c, info)))
+        Store.addWidget(pendingMode, pendingPage, WidgetRef(id, defaultHeight(c, info)))
         pendingId = -1
     }
 
@@ -73,11 +74,16 @@ object Widgets {
         return true
     }
 
-    fun remove(m: Mode, id: Int) {
-        Store.removeWidget(m, id)
-        // the same widget may sit on the other mode screen too
-        if (Store.widgets.values.none { l -> l.any { it.id == id } }) runCatching { host.deleteAppWidgetId(id) }
+    fun remove(m: Mode, page: Int, id: Int) {
+        Store.removeWidget(m, page, id)
+        release(listOf(id))
     }
+
+    /** Frees widget ids that are no longer on any page */
+    fun release(ids: List<Int>) = ids.filter { !Store.widgetInUse(it) }.forEach { runCatching { host.deleteAppWidgetId(it) } }
+
+    /** The widgets of Ilan's own apps (סדר יום, אנשי הקשר, פסק זמן, הבלוטות'…) */
+    fun mine(c: Context) = providers(c).filter { it.provider.packageName.startsWith("com.ilan.") }
 
     fun sizeOptions(wDp: Int, hDp: Int) = Bundle().apply {
         putInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH, wDp)

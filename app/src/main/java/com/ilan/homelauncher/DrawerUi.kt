@@ -73,7 +73,7 @@ fun DrawerScreen() {
 
     fun chosen(key: String) {
         when (pick) {
-            is PickTarget.Fav -> Store.addFav(pick.m, key)
+            is PickTarget.Fav -> Store.addFav(pick.m, pick.page, key)
             PickTarget.Dock -> if (Store.dock.size < 5) Store.updateDock(Store.dock + key) else Apps.toast(c, "בסרגל יש כבר 5 אפליקציות")
             null -> Apps.open(c, key)
         }

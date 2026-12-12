@@ -216,12 +216,16 @@ fun WidgetPicker(act: MainActivity) {
     val list by produceState(emptyList<AppWidgetProviderInfo>()) { value = withContext(Dispatchers.IO) { Widgets.providers(c) } }
     Column(Modifier.fillMaxSize().background(GlassStrong).statusBarsPadding().navigationBarsPadding()) {
         Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text("הוספת ווידג'ט למסך ה${Ui.widgetMode.title}", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold,
+            Text("הוספת ווידג'ט למסך ה${Ui.widgetMode.title} · דף ${Ui.widgetPage + 1}", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold,
                 modifier = Modifier.weight(1f).padding(start = 6.dp))
             RoundBtn(Icons.Default.Close, "סגירה") { Ui.home() }
         }
         LazyColumn(Modifier.fillMaxSize().padding(horizontal = 12.dp)) {
-            items(list, key = { it.provider.flattenToString() }) { info ->
+            val firstOther = list.indexOfFirst { !it.provider.packageName.startsWith("com.ilan.") }
+            items(list.size, key = { list[it].provider.flattenToString() }) { idx ->
+                val info = list[idx]
+                if (idx == 0 && firstOther != 0) SectionTitle("הווידג'טים שלי")
+                if (idx == firstOther) SectionTitle("ווידג'טים של אפליקציות אחרות")
                 val prev by produceState<ImageBitmap?>(null, info) {
                     value = withContext(Dispatchers.IO) {
                         runCatching {
@@ -233,7 +237,7 @@ fun WidgetPicker(act: MainActivity) {
                     }
                 }
                 Row(Modifier.fillMaxWidth().padding(vertical = 4.dp).clip(RoundedCornerShape(16.dp)).background(Color(0x1FFFFFFF))
-                    .clickable { Ui.home(); Ui.edit = true; Widgets.add(act, info, Ui.widgetMode) }.padding(10.dp),
+                    .clickable { Ui.home(); Ui.edit = true; Widgets.add(act, info, Ui.widgetMode, Ui.widgetPage) }.padding(10.dp),
                     verticalAlignment = Alignment.CenterVertically) {
                     Box(Modifier.size(72.dp), contentAlignment = Alignment.Center) {
                         prev?.let { Image(it, null, Modifier.size(72.dp)) }

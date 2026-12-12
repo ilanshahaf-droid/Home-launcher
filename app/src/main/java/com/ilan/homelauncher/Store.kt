@@ -20,6 +20,9 @@ data class Rule(val day: Int, val from: Int, val to: Int, val label: String)
 /** A widget placed on a mode screen. h = height in dp */
 data class WidgetRef(val id: Int, val h: Int)
 
+/** One swipeable page of a mode screen */
+data class Page(val apps: List<String> = emptyList(), val widgets: List<WidgetRef> = emptyList())
+
 /**
  * Everything the launcher remembers. Items on screens are keys:
  *   "app:<package>/<activity>"  – an installed app
@@ -28,8 +31,7 @@ data class WidgetRef(val id: Int, val h: Int)
 object Store {
     private lateinit var p: SharedPreferences
 
-    var favs by mutableStateOf(mapOf<Mode, List<String>>())
-    var widgets by mutableStateOf(mapOf<Mode, List<WidgetRef>>())
+    var pages by mutableStateOf(mapOf<Mode, List<Page>>())
     var showCal by mutableStateOf(mapOf(Mode.HOME to true, Mode.WORK to true))
     var dock by mutableStateOf(listOf<String>())
     var hidden by mutableStateOf(setOf<String>())
@@ -53,10 +55,14 @@ object Store {
 
     // ---------- (de)serialisation, also used for the backup file ----------
     fun toJson(): JSONObject = JSONObject().apply {
-        put("v", 1)
-        put("favs", JSONObject().apply { favs.forEach { (m, l) -> put(m.key, JSONArray(l)) } })
-        put("widgets", JSONObject().apply {
-            widgets.forEach { (m, l) -> put(m.key, JSONArray(l.map { JSONObject().put("id", it.id).put("h", it.h) })) }
+        put("v", 2)
+        put("pages", JSONObject().apply {
+            pages.forEach { (m, l) ->
+                put(m.key, JSONArray(l.map { pg ->
+                    JSONObject().put("apps", JSONArray(pg.apps))
+                        .put("widgets", JSONArray(pg.widgets.map { JSONObject().put("id", it.id).put("h", it.h) }))
+                }))
+            }
         })
         put("showCal", JSONObject().apply { showCal.forEach { (m, b) -> put(m.key, b) } })
         put("dock", JSONArray(dock))
@@ -72,12 +78,22 @@ object Store {
     private fun strs(a: JSONArray?) = if (a == null) emptyList() else (0 until a.length()).map { a.optString(it) }.filter { it.isNotBlank() }
 
     fun load(j: JSONObject, keepWidgets: Boolean = false) {
-        favs = Mode.entries.associateWith { strs(j.optJSONObject("favs")?.optJSONArray(it.key)) }
-        if (!keepWidgets) widgets = Mode.entries.associateWith { m ->
-            val a = j.optJSONObject("widgets")?.optJSONArray(m.key)
-            if (a == null) emptyList() else (0 until a.length()).mapNotNull { i ->
-                a.optJSONObject(i)?.let { WidgetRef(it.optInt("id"), it.optInt("h", 160)) }
-            }
+        fun widgetsOf(a: JSONArray?) = if (a == null) emptyList() else (0 until a.length()).mapNotNull { i ->
+            a.optJSONObject(i)?.let { WidgetRef(it.optInt("id"), it.optInt("h", 160)) }
+        }
+        val old = pages
+        val loaded = Mode.entries.associateWith { m ->
+            val pa = j.optJSONObject("pages")?.optJSONArray(m.key)
+            if (pa != null) (0 until pa.length()).mapNotNull { pa.optJSONObject(it) }.map { pj ->
+                Page(strs(pj.optJSONArray("apps")), widgetsOf(pj.optJSONArray("widgets")))
+            } else listOf(Page( // version 1: one page per mode
+                strs(j.optJSONObject("favs")?.optJSONArray(m.key)),
+                widgetsOf(j.optJSONObject("widgets")?.optJSONArray(m.key))))
+        }
+        pages = if (!keepWidgets) loaded else Mode.entries.associateWith { m ->
+            // a backup from another phone: take its apps, keep this phone's widgets (widget ids are per phone)
+            val l = loaded[m] ?: emptyList(); val o = old[m] ?: emptyList()
+            (0 until maxOf(l.size, o.size)).map { i -> Page(l.getOrNull(i)?.apps ?: emptyList(), o.getOrNull(i)?.widgets ?: emptyList()) }
         }
         showCal = Mode.entries.associateWith { j.optJSONObject("showCal")?.optBoolean(it.key, true) ?: true }
         dock = strs(j.optJSONArray("dock"))
@@ -96,28 +112,52 @@ object Store {
     fun save() { p.edit().putString("all", toJson().toString()).apply() }
 
     // ---------- edits ----------
-    fun setFavs(m: Mode, l: List<String>) { favs = favs + (m to l.distinct()); save() }
-    fun addFav(m: Mode, k: String) = setFavs(m, (favs[m] ?: emptyList()) + k)
-    fun removeFav(m: Mode, k: String) = setFavs(m, (favs[m] ?: emptyList()) - k)
-    fun moveFav(m: Mode, k: String, by: Int) {
-        val l = (favs[m] ?: emptyList()).toMutableList(); val i = l.indexOf(k); val j = i + by
-        if (i < 0 || j !in l.indices) return
-        l.removeAt(i); l.add(j, k); setFavs(m, l)
+    fun pagesOf(m: Mode): List<Page> = pages[m]?.takeIf { it.isNotEmpty() } ?: listOf(Page())
+    private fun editPage(m: Mode, i: Int, f: (Page) -> Page) {
+        val l = pagesOf(m).toMutableList()
+        while (l.size <= i) l += Page()
+        l[i] = f(l[i]); pages = pages + (m to l); save()
     }
+    fun allApps(m: Mode) = pagesOf(m).flatMap { it.apps }
+
+    fun setApps(m: Mode, i: Int, l: List<String>) = editPage(m, i) { it.copy(apps = l.distinct()) }
+    fun addFav(m: Mode, i: Int, k: String) = editPage(m, i) { if (k in it.apps) it else it.copy(apps = it.apps + k) }
+    fun removeFav(m: Mode, i: Int, k: String) = editPage(m, i) { it.copy(apps = it.apps - k) }
+    fun moveFav(m: Mode, i: Int, k: String, by: Int) = editPage(m, i) { pg ->
+        val l = pg.apps.toMutableList(); val a = l.indexOf(k); val b = a + by
+        if (a < 0 || b !in l.indices) pg else { l.removeAt(a); l.add(b, k); pg.copy(apps = l) }
+    }
+    fun moveToPage(m: Mode, from: Int, to: Int, k: String) {
+        if (to < 0 || to >= pagesOf(m).size) return
+        removeFav(m, from, k); addFav(m, to, k)
+    }
+    fun addPage(m: Mode) { pages = pages + (m to pagesOf(m) + Page()); save() }
+    /** returns the widget ids that were on the page, so they can be released */
+    fun removePage(m: Mode, i: Int): List<Int> {
+        val l = pagesOf(m).toMutableList(); if (l.size <= 1 || i !in l.indices) return emptyList()
+        val gone = l.removeAt(i).widgets.map { it.id }
+        pages = pages + (m to l); save(); return gone
+    }
+    fun movePage(m: Mode, i: Int, by: Int) {
+        val l = pagesOf(m).toMutableList(); val j = i + by
+        if (i !in l.indices || j !in l.indices) return
+        val p = l.removeAt(i); l.add(j, p); pages = pages + (m to l); save()
+    }
+
     fun updateDock(l: List<String>) { dock = l.distinct().take(5); save() }
     fun hide(pkg: String) { hidden = hidden + pkg; save() }
     fun unhide(pkg: String) { hidden = hidden - pkg; save() }
 
-    fun addWidget(m: Mode, w: WidgetRef) { widgets = widgets + (m to (widgets[m] ?: emptyList()) + w); save() }
-    fun removeWidget(m: Mode, id: Int) { widgets = widgets + (m to (widgets[m] ?: emptyList()).filter { it.id != id }); save() }
-    fun resizeWidget(m: Mode, id: Int, by: Int) {
-        widgets = widgets + (m to (widgets[m] ?: emptyList()).map { if (it.id == id) it.copy(h = (it.h + by).coerceIn(60, 600)) else it }); save()
+    fun addWidget(m: Mode, i: Int, w: WidgetRef) = editPage(m, i) { it.copy(widgets = it.widgets + w) }
+    fun removeWidget(m: Mode, i: Int, id: Int) = editPage(m, i) { it.copy(widgets = it.widgets.filter { w -> w.id != id }) }
+    fun resizeWidget(m: Mode, i: Int, id: Int, by: Int) = editPage(m, i) {
+        it.copy(widgets = it.widgets.map { w -> if (w.id == id) w.copy(h = (w.h + by).coerceIn(60, 600)) else w })
     }
-    fun moveWidget(m: Mode, id: Int, by: Int) {
-        val l = (widgets[m] ?: emptyList()).toMutableList(); val i = l.indexOfFirst { it.id == id }; val j = i + by
-        if (i < 0 || j !in l.indices) return
-        val w = l.removeAt(i); l.add(j, w); widgets = widgets + (m to l); save()
+    fun moveWidget(m: Mode, i: Int, id: Int, by: Int) = editPage(m, i) { pg ->
+        val l = pg.widgets.toMutableList(); val a = l.indexOfFirst { it.id == id }; val b = a + by
+        if (a < 0 || b !in l.indices) pg else { val w = l.removeAt(a); l.add(b, w); pg.copy(widgets = l) }
     }
+    fun widgetInUse(id: Int) = pages.values.any { l -> l.any { pg -> pg.widgets.any { it.id == id } } }
     fun setShowCal(m: Mode, b: Boolean) { showCal = showCal + (m to b); save() }
     fun updateRules(l: List<Rule>) { rules = l; save() }
 

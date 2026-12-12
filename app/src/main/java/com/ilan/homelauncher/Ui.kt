@@ -39,6 +39,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -93,19 +94,23 @@ fun rememberIcon(key: String): ImageBitmap? {
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun AppIcon(key: String, size: Dp = 54.dp, label: Boolean = true, from: PickTarget? = null,
-            onClick: (() -> Unit)? = null, modifier: Modifier = Modifier) {
+            onClick: (() -> Unit)? = null, modifier: Modifier = Modifier, interactive: Boolean = true) {
     val c = LocalContext.current
     val t = Apps.tile(key) ?: return
     val hasUpdate = t.pkg != null && Updates.available.containsKey(t.pkg)
+    val click = if (!interactive) Modifier else Modifier.combinedClickable(
+        onClick = { if (onClick != null) onClick() else Apps.open(c, key) },
+        onLongClick = { MenuState.ctx = MenuCtx(key, from); Ui.menuFor = key })
     Column(modifier
         .clip(RoundedCornerShape(14.dp))
-        .combinedClickable(
-            onClick = { if (onClick != null) onClick() else Apps.open(c, key) },
-            onLongClick = { MenuState.ctx = MenuCtx(key, from); Ui.menuFor = key })
+        .then(click)
         .padding(vertical = 6.dp, horizontal = 2.dp),
         horizontalAlignment = Alignment.CenterHorizontally) {
         Box {
-            if (t.web) {
+            if (t.web && t.iconRes != 0) {
+                Image(painterResource(t.iconRes), t.label, Modifier.size(size).shadow(4.dp, RoundedCornerShape(size * 0.28f))
+                    .clip(RoundedCornerShape(size * 0.28f)))
+            } else if (t.web) {
                 Box(Modifier.size(size).shadow(4.dp, RoundedCornerShape(size * 0.3f)).clip(RoundedCornerShape(size * 0.3f))
                     .background(Brush.linearGradient(listOf(t.color, t.color.copy(alpha = 0.75f)))),
                     contentAlignment = Alignment.Center) {
@@ -140,12 +145,15 @@ fun AppMenu() {
     if (pkg != null && Updates.available.containsKey(pkg)) item("⬇  עדכון זמין – להורדה") { Updates.download(c, pkg) }
     val from = ctx.from
     if (from is PickTarget.Fav) {
-        item("→  הזזה ימינה") { Store.moveFav(from.m, key, -1) }
-        item("←  הזזה שמאלה") { Store.moveFav(from.m, key, 1) }
-        item("✕  הסרה מהמסך") { Store.removeFav(from.m, key) }
+        val count = Store.pagesOf(from.m).size
+        item("→  הזזה ימינה") { Store.moveFav(from.m, from.page, key, -1) }
+        item("←  הזזה שמאלה") { Store.moveFav(from.m, from.page, key, 1) }
+        if (from.page > 0) item("⇥  העברה לדף הקודם") { Store.moveToPage(from.m, from.page, from.page - 1, key) }
+        if (from.page < count - 1) item("⇤  העברה לדף הבא") { Store.moveToPage(from.m, from.page, from.page + 1, key) }
+        item("✕  הסרה מהמסך") { Store.removeFav(from.m, from.page, key) }
     }
-    for (m in Mode.entries) if (key !in (Store.favs[m] ?: emptyList()))
-        item("＋  הוספה למסך ה${m.title}") { Store.addFav(m, key) }
+    for (m in Mode.entries) if (key !in Store.allApps(m))
+        item("＋  הוספה למסך ה${m.title}") { Store.addFav(m, 0, key) }
     if (from is PickTarget.Dock) item("✕  הסרה מהסרגל התחתון") { Store.updateDock(Store.dock - key) }
     else if (key !in Store.dock && Store.dock.size < 5) item("＋  הוספה לסרגל התחתון") { Store.updateDock(Store.dock + key) }
     if (pkg != null) {
