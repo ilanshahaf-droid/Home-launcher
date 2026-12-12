@@ -323,3 +323,17 @@ object Cloud {
         }
     }
 }
+
+/** Notes whether a gesture started on a widget (then the page stays still and the widget can scroll its list) */
+suspend fun PointerInputScope.widgetTouch() {
+    awaitEachGesture {
+        val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+        Ui.touchWidget = Ui.screen == Screen.HOME && Ui.resizing == 0 && Drag.widgetRects.values.any { it.contains(down.position) }
+        if (!Ui.touchWidget) return@awaitEachGesture
+        while (true) {
+            val ev = awaitPointerEvent(PointerEventPass.Initial)
+            if (ev.changes.none { it.pressed }) break
+        }
+        Ui.touchWidget = false
+    }
+}

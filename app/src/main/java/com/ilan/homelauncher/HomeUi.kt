@@ -245,7 +245,7 @@ private fun PageContent(act: MainActivity, mode: Mode, i: Int) {
         val fm = Look.fillMode
         var extra by remember(sig, fm) { mutableIntStateOf(FitCache.extra["$sig/$fm"] ?: 0) }   // px; its meaning depends on the mode
         val cellW = (maxWidth.value - 32f - 28f) / Store.cols
-        Column(Modifier.fillMaxSize().nestedScroll(DrawerMotion.homeConnection).nestedScroll(conn).verticalScroll(scroll)
+        Column(Modifier.fillMaxSize().nestedScroll(DrawerMotion.homeConnection).nestedScroll(conn).verticalScroll(scroll, enabled = !Ui.touchWidget)
             .then(if (Ui.resizing != 0) Modifier.pointerInput(Unit) { detectTapGestures { Ui.resizing = 0 } } else Modifier)
             .padding(horizontal = 16.dp)) {
             Column(Modifier.onSizeChanged { sz ->

@@ -106,7 +106,7 @@ fun Root(act: MainActivity) {
             }
         }
         Box(Modifier.fillMaxSize().onSizeChanged { DrawerMotion.heightPx = it.height.toFloat().coerceAtLeast(1f) }
-            .pointerInput(Unit) { dragGestures() }.pointerInput(Unit) { homeGestures(act) }) {
+            .pointerInput(Unit) { dragGestures() }.pointerInput(Unit) { homeGestures(act) }.pointerInput(Unit) { widgetTouch() }) {
             val main = Ui.screen == Screen.HOME || Ui.screen == Screen.DRAWER
             AnimatedContent(targetState = main, label = "screen", transitionSpec = { fadeIn() togetherWith fadeOut() }) { isMain ->
                 if (isMain) Box(Modifier.fillMaxSize()) {
@@ -278,33 +278,18 @@ fun AppMenu() {
     val sc = androidx.compose.runtime.remember(pkg) { if (pkg != null && !isFolder) Shortcuts.of(c, pkg) else emptyList() }
     val nf = if (isFolder) null else Notifs.of(key)
 
-    // the small icon buttons at the bottom (like Samsung)
+    // the buttons at the bottom: folder, delete (from the screen), remove (uninstall), details
     data class Act(val icon: String, val label: String, val run: () -> Unit, val keepOpen: Boolean = false)
     val acts = mutableListOf<Act>()
-    if (pkg != null && Updates.available.containsKey(pkg)) acts += Act("⬇", "עדכון", { Updates.download(c, pkg) })
     if (isFolder) acts += Act("✎", "עריכה", { Ui.openFolder = key })
     else if (from is PickTarget.Fav) acts += Act("📁", "תיקייה", { sub = 1 }, true)
     when {
-        from is PickTarget.Fav -> acts += Act("✕", "הסרה", { Store.removeFav(from.m, from.page, key) })
-        from is PickTarget.Dock -> acts += Act("✕", "הסרה", { Store.updateDock(Store.dock - key) })
+        from is PickTarget.Fav -> acts += Act("✕", "מחיקה", { Store.removeFav(from.m, from.page, key) })
+        from is PickTarget.Dock -> acts += Act("✕", "מחיקה", { Store.updateDock(Store.dock - key) })
     }
-    if (pkg != null) acts += Act("ⓘ", "פרטים", { Apps.info(c, pkg) })
-    if (pkg != null && !isFolder && Apps.canUninstall(c, pkg)) acts += Act("🗑", "הסרת התקנה", { Apps.uninstall(c, pkg) })
-    acts += Act("⋯", "עוד", { sub = 2 }, true)
-
-    // everything else, behind "עוד"
-    val more = mutableListOf<Pair<String, () -> Unit>>()
-    if (from is PickTarget.Fav) {
-        val count = Store.pagesOf(from.m).size
-        if (from.page > 0) more += "לדף הקודם" to { Store.moveToPage(from.m, from.page, from.page - 1, key) }
-        if (from.page < count - 1) more += "לדף הבא" to { Store.moveToPage(from.m, from.page, from.page + 1, key) }
-    }
-    if (isFolder) more += "פירוק התיקייה" to { Store.ungroup(Store.mode(), key) }
-    if (!Look.singleMode) for (m in Mode.entries) if (key !in Store.allApps(m)) more += "הוספה למסך ה${m.title}" to { Store.addFav(m, 0, key) }
-    if (from !is PickTarget.Dock && key !in Store.dock && Store.dock.size < 5) more += "הוספה לסרגל התחתון" to { Store.updateDock(Store.dock + key) }
-    if (pkg != null) {
-        if (from == null) more += "הסתרה מהרשימה" to { Store.hide(pkg) }
-    }
+    if (pkg != null && !isFolder && Apps.canUninstall(c, pkg)) acts += Act("🗑", "הסרה", { Apps.uninstall(c, pkg) })
+    if (pkg != null && !isFolder) acts += Act("ⓘ", "פרטים", { Apps.info(c, pkg) })
+    val more = emptyList<Pair<String, () -> Unit>>()
 
     val r = Drag.icons.values.firstOrNull { it.key == key }?.rect
     val dens = androidx.compose.ui.platform.LocalDensity.current
@@ -344,7 +329,6 @@ fun AppMenu() {
                             more.forEach { (l, act) -> MenuRow("", l) { close(); act() } }
                         }
                         else -> {
-                            if (nf != null) Box(Modifier.padding(horizontal = 8.dp, vertical = 2.dp)) { NotifCard(nf) { close(); Notifs.open(nf, c) } }
                             sc.forEach { s ->
                                 val ic = androidx.compose.runtime.remember(s.id) { Shortcuts.icon(c, s)?.let { d -> runCatching { d.toBitmap(56, 56).asImageBitmap() }.getOrNull() } }
                                 androidx.compose.foundation.layout.Row(Modifier.fillMaxWidth().clickable { close(); Shortcuts.start(c, s) }
@@ -358,7 +342,7 @@ fun AppMenu() {
                     }
                 }
                 if (sub == 0) {
-                    if (sc.isNotEmpty() || nf != null) Box(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp).height(1.dp).background(Color(0x26FFFFFF)))
+                    if (sc.isNotEmpty()) Box(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp).height(1.dp).background(Color(0x26FFFFFF)))
                     androidx.compose.foundation.layout.Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp), horizontalArrangement = Arrangement.SpaceEvenly) {
                         acts.forEach { a ->
                             Column(Modifier.weight(1f).clip(RoundedCornerShape(12.dp))
