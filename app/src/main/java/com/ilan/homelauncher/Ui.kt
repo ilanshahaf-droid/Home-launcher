@@ -151,13 +151,20 @@ fun AppIcon(key: String, size: Dp = 54.dp, label: Boolean = true, from: PickTarg
         Box {
             val webShape = if (Look.shape == 0) RoundedCornerShape(size * 0.28f) else Look.iconShape(size)
             when {
-                t.folder != null -> Box(Modifier.size(size).shadow(4.dp, webShape).clip(webShape)
-                    .background(t.color.copy(alpha = 0.55f)).padding(size * 0.12f)) {
-                    // 2×2 preview of the apps inside
-                    Column(verticalArrangement = Arrangement.spacedBy(size * 0.06f)) {
-                        t.folder.apps.take(4).chunked(2).forEach { row ->
-                            androidx.compose.foundation.layout.Row(horizontalArrangement = Arrangement.spacedBy(size * 0.06f)) {
-                                row.forEach { MiniIcon(it, size * 0.35f) }
+                t.folder != null -> {
+                    // 2×2 or 3×3 preview of the apps inside; colored, or grey glass like Samsung
+                    val n = if (Look.folderGrid == 9) 3 else 2
+                    val gap = size * (if (n == 3) 0.04f else 0.06f)
+                    val mini = (size * (if (n == 3) 0.78f else 0.76f) - gap * (n - 1)) / n
+                    val fShape = if (Look.folderLook == 1) RoundedCornerShape(size * 0.34f) else webShape
+                    Box(Modifier.size(size).shadow(4.dp, fShape).clip(fShape)
+                        .background(if (Look.folderLook == 1) Color(0xCCB9BCC2) else t.color.copy(alpha = 0.55f)),
+                        contentAlignment = Alignment.Center) {
+                        Column(verticalArrangement = Arrangement.spacedBy(gap)) {
+                            t.folder.apps.filter { Apps.tile(it) != null }.take(n * n).chunked(n).forEach { row ->
+                                androidx.compose.foundation.layout.Row(horizontalArrangement = Arrangement.spacedBy(gap)) {
+                                    row.forEach { MiniIcon(it, mini) }
+                                }
                             }
                         }
                     }
@@ -176,6 +183,14 @@ fun AppIcon(key: String, size: Dp = 54.dp, label: Boolean = true, from: PickTarg
             }
             if (hasUpdate && Look.showBadges) Box(Modifier.align(Alignment.TopStart).offset((-2).dp, (-2).dp).size(14.dp)
                 .clip(CircleShape).background(Color(0xFFF97316)))
+            // notification count (like Samsung): top corner, number or dot
+            val count = if (Look.badges == 0) 0 else Badges.of(key)
+            if (count > 0) Box(Modifier.align(Alignment.TopEnd).offset(4.dp, (-4).dp)
+                .size(if (Look.badges == 2) (size * 0.36f).coerceAtLeast(18.dp) else 12.dp)
+                .clip(CircleShape).background(Color(0xFFF4511E)), contentAlignment = Alignment.Center) {
+                if (Look.badges == 2) Text(if (count > 99) "99+" else count.toString(), color = Color.White,
+                    fontSize = (size.value * 0.2f).coerceAtLeast(10f).sp, fontWeight = FontWeight.Bold, maxLines = 1)
+            }
         }
         if (label) {
             Spacer(Modifier.height(4.dp))

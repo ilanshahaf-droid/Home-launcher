@@ -80,6 +80,7 @@ private fun ToggleRow(title: String, sub: String? = null, checked: Boolean, onCh
 fun SettingsScreen() {
     val c = LocalContext.current
     var upd by remember { mutableStateOf("") }
+    var importReport by remember { mutableStateOf<List<String>?>(null) }
 
     val exportFile = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
         if (uri != null) runCatching {
@@ -91,8 +92,18 @@ fun SettingsScreen() {
         if (uri != null) runCatching {
             val s = c.contentResolver.openInputStream(uri)?.use { it.readBytes().toString(Charsets.UTF_8) } ?: error("empty")
             val j = JSONObject(s)
-            Store.load(j, keepWidgets = true); Store.save()
-            j.optJSONObject("look")?.let { Look.load(it); Look.save() }
+            if (j.optBoolean("layoutImport")) {
+                // a layout made from screenshots: apps by name, widgets to add with one tap
+                val missing = Apps.resolveImport(j)
+                val old = Store.pages.values.flatten().flatMap { p -> p.widgets.map { it.id } }
+                Store.load(j, keepWidgets = false); Store.save()
+                Widgets.release(old)
+                j.optJSONObject("look")?.let { Look.load(it); Look.save() }
+                importReport = missing
+            } else {
+                Store.load(j, keepWidgets = true); Store.save()
+                j.optJSONObject("look")?.let { Look.load(it); Look.save() }
+            }
             Apps.toast(c, "הסידור שוחזר (הווידג'טים נשארו כמו שהם)")
         }.onFailure { Apps.toast(c, "הקובץ לא תקין") }
     }
@@ -183,6 +194,15 @@ fun SettingsScreen() {
                 }
             }
 
+            importReport?.let { miss ->
+                androidx.compose.material3.AlertDialog(onDismissRequest = { importReport = null }, containerColor = Color(0xFF172033),
+                    title = { Text("הסידור נטען ✓") },
+                    text = {
+                        Text(if (miss.isEmpty()) "כל האפליקציות נמצאו. בדפים יש עכשיו כרטיסי \"הקש להוספת הווידג'ט\" – הקשה על כל אחד מוסיפה אותו."
+                        else "לא נמצאו בטלפון (${miss.size}): " + miss.joinToString(", ") + "\n\nכל השאר נטען. בדפים יש כרטיסי \"הקש להוספת הווידג'ט\".")
+                    },
+                    confirmButton = { androidx.compose.material3.TextButton(onClick = { importReport = null; Ui.home() }) { Text("למסך הבית") } })
+            }
             val ver = remember { runCatching { c.packageManager.getPackageInfo(c.packageName, 0).versionName }.getOrNull() ?: "" }
             Text("הבית שלי · גרסה $ver", color = Soft, fontSize = 12.sp, modifier = Modifier.padding(vertical = 20.dp).align(Alignment.CenterHorizontally))
         }
@@ -232,7 +252,7 @@ fun WidgetPicker(act: MainActivity) {
                 Row(Modifier.fillMaxWidth().padding(vertical = 4.dp).clip(RoundedCornerShape(16.dp)).background(Color(0x1FFFFFFF))
                     .clickable { Widgets.addBuiltin(kind, Ui.widgetMode, Ui.widgetPage); Ui.home() }.padding(14.dp),
                     verticalAlignment = Alignment.CenterVertically) {
-                    Text(when (kind) { "clock" -> "🕘"; "agenda" -> "📅"; "battery" -> "🔋"; else -> "📝" }, fontSize = 30.sp)
+                    Text(when (kind) { "clock" -> "🕘"; "agenda" -> "📅"; "battery" -> "🔋"; "modes" -> "🔀"; "schedule" -> "🗓"; else -> "📝" }, fontSize = 30.sp)
                     Spacer(Modifier.width(14.dp))
                     Text(label, color = Color.White, fontSize = 15.sp)
                 }

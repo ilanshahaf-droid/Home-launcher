@@ -82,6 +82,12 @@ object Look {
     var lockLayout by mutableStateOf(false)    // no dragging of icons
     var autoAdd by mutableStateOf(false)       // newly installed apps go onto the home screen
     var folderCols by mutableStateOf(4)
+    var badges by mutableStateOf(2)            // 0 none, 1 dot, 2 number (from notifications)
+    var singleMode by mutableStateOf(false)    // one screen set, no home / work
+    var fixedTop by mutableStateOf(true)       // clock, mode switch and schedule fixed at the top (off = add them as widgets)
+    var clockStyle by mutableStateOf(0)        // 0 light, 1 bold serif italic (Samsung-like), 2 bold round
+    var folderLook by mutableStateOf(0)        // 0 colored, 1 grey glass like Samsung
+    var folderGrid by mutableStateOf(4)        // apps shown on a folder icon: 4 (2×2) or 9 (3×3)
 
     fun init(c: Context) {
         p = c.applicationContext.getSharedPreferences("look", Context.MODE_PRIVATE)
@@ -95,6 +101,8 @@ object Look {
         .put("showClock", showClock).put("showGreeting", showGreeting).put("showModeBar", showModeBar).put("showNow", showNow)
         .put("showSearch", showSearch).put("showDock", showDock).put("showDots", showDots).put("showBadges", showBadges)
         .put("haptics", haptics).put("swipeNotif", swipeNotif).put("lockLayout", lockLayout).put("autoAdd", autoAdd).put("folderCols", folderCols)
+        .put("badges", badges).put("singleMode", singleMode).put("fixedTop", fixedTop).put("clockStyle", clockStyle)
+        .put("folderLook", folderLook).put("folderGrid", folderGrid)
 
     fun load(j: JSONObject) {
         font = j.optInt("font", 0).coerceIn(0, fonts.size - 1)
@@ -117,6 +125,9 @@ object Look {
         haptics = j.optBoolean("haptics", true)
         swipeNotif = j.optBoolean("swipeNotif", true); lockLayout = j.optBoolean("lockLayout", false)
         autoAdd = j.optBoolean("autoAdd", false); folderCols = j.optInt("folderCols", 4).coerceIn(3, 5)
+        badges = j.optInt("badges", 2).coerceIn(0, 2); singleMode = j.optBoolean("singleMode", false)
+        fixedTop = j.optBoolean("fixedTop", true); clockStyle = j.optInt("clockStyle", 0).coerceIn(0, 2)
+        folderLook = j.optInt("folderLook", 0).coerceIn(0, 1); folderGrid = if (j.optInt("folderGrid", 4) == 9) 9 else 4
     }
 
     fun save() { p.edit().putString("all", toJson().toString()).apply() }

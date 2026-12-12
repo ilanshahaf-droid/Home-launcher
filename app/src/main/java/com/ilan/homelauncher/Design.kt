@@ -93,6 +93,24 @@ fun DesignScreen() {
             SectionTitle("צבע הדגשה")
             Swatches(Look.accents.map { Brush.linearGradient(listOf(Color(it), Color(it))) }, Look.accent) { ch { Look.accent = it } }
 
+            SectionTitle("מסכים")
+            Toggle("מצב אחד (בלי בית / עבודה)", Look.singleMode) { ch { Look.singleMode = it } }
+            Toggle("שעון, בחירת מצב ולו״ז קבועים למעלה", Look.fixedTop) { ch { Look.fixedTop = it } }
+            if (!Look.fixedTop) Text("כבוי: הדפים פנויים כמו בסמסונג. מוסיפים \"שעון\", \"בחירת מצב\" ו\"חלון הלו״ז\" כווידג'טים לאיזה דף שרוצים.",
+                color = Soft, fontSize = 12.sp)
+            Text("סגנון השעון הגדול", color = Color.White, fontSize = 14.sp, modifier = Modifier.padding(top = 6.dp))
+            Chips(listOf("דק", "נטוי ומודגש (כמו בסמסונג)", "עבה"), Look.clockStyle) { ch { Look.clockStyle = it } }
+
+            SectionTitle("מספרים על הסמלים")
+            Chips(listOf("בלי", "נקודה", "מספר"), Look.badges) { ch { Look.badges = it } }
+            val ctx = androidx.compose.ui.platform.LocalContext.current
+            if (Look.badges > 0 && !Badges.enabled(ctx)) Pill("צריך לאשר גישה להתראות – הקש כאן", Modifier.fillMaxWidth(),
+                bg = Color(0x55F97316)) { Badges.openSettings(ctx) }
+
+            SectionTitle("תיקיות")
+            Chips(listOf("צבעוניות", "אפורות כמו בסמסונג"), Look.folderLook) { ch { Look.folderLook = it } }
+            Chips(listOf("תצוגה 2×2", "תצוגה 3×3"), if (Look.folderGrid == 9) 1 else 0) { ch { Look.folderGrid = if (it == 1) 9 else 4 } }
+
             SectionTitle("פריסה והתנהגות")
             Text("אפליקציות בשורה בתיקייה", color = Color.White, fontSize = 14.sp)
             Chips(listOf("3", "4", "5"), Look.folderCols - 3) { ch { Look.folderCols = it + 3 } }

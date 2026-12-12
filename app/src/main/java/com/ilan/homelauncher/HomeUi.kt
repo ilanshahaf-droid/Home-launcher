@@ -113,17 +113,20 @@ fun HomeScreen(act: MainActivity) {
         Column(Modifier.fillMaxWidth()
             .drawerSwipe(onPullDown = if (Look.swipeNotif) ({ act.expandNotifications() }) else null)
             .padding(horizontal = 16.dp)) {
-            Header(now, mode)
-            if (Look.showModeBar) ModeBar(mode)
-            if (Store.showCal[mode] != false) CalendarCard(now)
+            if (Look.fixedTop) {
+                Header(now, mode)
+                if (Look.showModeBar && !Look.singleMode) ModeBar(mode)
+                if (Store.showCal[mode] != false) CalendarCard(now)
+            } else Spacer(Modifier.height(14.dp))   // free pages like Samsung: clock / modes / schedule are widgets
         }
 
         key(mode) {
             val count = Store.pagesOf(mode).size
             // in edit mode there is one more page at the end: "add a page"
-            val ps = rememberPagerState(pageCount = { Store.pagesOf(mode).size + if (Ui.edit) 1 else 0 })
+            val ps = rememberPagerState(initialPage = Store.mainOf(mode), pageCount = { Store.pagesOf(mode).size + if (Ui.edit) 1 else 0 })
             Drag.pager = ps
-            LaunchedEffect(Ui.homePressed) { if (Ui.homePressed > 0) ps.animateScrollToPage(0) }
+            // Home button → the main page (🏠)
+            LaunchedEffect(Ui.homePressed) { if (Ui.homePressed > 0) ps.animateScrollToPage(Store.mainOf(mode)) }
             // holding a dragged icon at the screen edge flips to the next / previous page
             val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
             LaunchedEffect(Drag.edge) {
@@ -141,8 +144,11 @@ fun HomeScreen(act: MainActivity) {
             if (Look.showDots && (count > 1 || Ui.edit || Drag.active)) Row(Modifier.fillMaxWidth().padding(vertical = 4.dp),
                 horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
                 repeat(count) { i ->
-                    Box(Modifier.padding(horizontal = 3.dp).size(if (i == ps.currentPage) 9.dp else 7.dp).clip(CircleShape)
-                        .background(if (i == ps.currentPage) Color.White else Color(0x80FFFFFF)))
+                    val on = i == ps.currentPage
+                    if (i == Store.mainOf(mode) && count > 1) Text("⌂", color = if (on) Color.White else Color(0x99FFFFFF), fontSize = 13.sp,
+                        modifier = Modifier.padding(horizontal = 2.dp))
+                    else Box(Modifier.padding(horizontal = 3.dp).size(if (on) 9.dp else 7.dp).clip(CircleShape)
+                        .background(if (on) Color.White else Color(0x80FFFFFF)))
                 }
                 if (Ui.edit) Text("＋", color = if (ps.currentPage >= count) Color.White else Color(0x99FFFFFF), fontSize = 14.sp,
                     modifier = Modifier.padding(horizontal = 4.dp))
@@ -238,7 +244,7 @@ fun RoundBtn(icon: ImageVector, desc: String, bg: Color = Glass, onClick: () -> 
 }
 
 @Composable
-private fun ModeBar(mode: Mode) {
+fun ModeBar(mode: Mode) {
     val c = LocalContext.current
     Row(Modifier.fillMaxWidth().padding(top = 14.dp).clip(Look.cardShape).background(Glass).padding(4.dp),
         horizontalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -272,7 +278,7 @@ private fun dayLabel(t: Long, now: Long): String {
 /** Small schedule window: shows the next meeting, scroll inside it for the following ones */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun CalendarCard(now: Long) {
+fun CalendarCard(now: Long) {
     val c = LocalContext.current
     val perm = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { Ui.resumed++ }
     val bucket = now / 300_000L
@@ -336,7 +342,8 @@ private fun WidgetBox(w: WidgetRef, mode: Mode, page: Int) {
         }
         val frame = Modifier.fillMaxWidth().height(w.h.dp).clip(Look.cardShape)
             .then(if (w.card) Modifier.background(Glass).padding(10.dp) else Modifier)
-        if (w.kind.isNotEmpty()) Box(frame) { BuiltinWidget(w) }
+        if (w.kind == "pending") PendingWidget(w, mode, page)
+        else if (w.kind.isNotEmpty()) Box(frame) { BuiltinWidget(w) }
         else if (info == null) {
             Card { Text("הווידג'ט כבר לא זמין (האפליקציה הוסרה?). היכנס לעריכה כדי להסיר אותו.", color = Soft, fontSize = 13.sp) }
         } else BoxWithConstraints(frame) {
@@ -369,6 +376,26 @@ private fun FavGrid(mode: Mode, page: Int, apps: List<String>) {
     }
 }
 
+/** A widget that came with an imported layout: one tap adds the real widget in its place */
+@Composable
+private fun PendingWidget(w: WidgetRef, mode: Mode, page: Int) {
+    val c = LocalContext.current
+    val info = remember(w.prov, Apps.all) { Widgets.findProvider(w.prov) }
+    val name = info?.let { Widgets.appLabel(c, it.provider.packageName) + " · " + it.loadLabel(c.packageManager) } ?: w.prov
+    Box(Modifier.fillMaxWidth().height(w.h.dp.coerceAtMost(140.dp)).clip(Look.cardShape)
+        .background(Look.accentColor.copy(alpha = 0.25f))
+        .clickable {
+            val a = c as? MainActivity
+            if (info != null && a != null) Widgets.add(a, info, mode, page, replace = w)
+            else Apps.toast(c, "הווידג'ט לא נמצא בטלפון")
+        }.padding(14.dp), contentAlignment = Alignment.Center) {
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Text("＋  הקש להוספת הווידג'ט", color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+            Text(name, color = Soft, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+    }
+}
+
 /** Shown while editing a page ("עריכת דף"): widget controls appear on the widgets, page tools here */
 @Composable
 private fun EditToolbar(mode: Mode) {
@@ -381,7 +408,9 @@ private fun EditToolbar(mode: Mode) {
         Text("דף ${page + 1}/$count", color = Color.White, fontSize = 13.sp, modifier = Modifier.padding(horizontal = 6.dp))
         if (page > 0) SmallBtn("→") { Store.movePage(mode, page, -1) }
         if (page < count - 1) SmallBtn("←") { Store.movePage(mode, page, 1) }
-        if (count > 1) Pill("🗑 מחיקה", bg = Color(0x55DC2626)) { askDelete = true }
+        if (count > 1) Pill(if (Store.mainOf(mode) == page) "⌂ ראשי" else "⌂ קבע כראשי",
+            bg = if (Store.mainOf(mode) == page) Look.accentColor.copy(alpha = 0.5f) else Color(0x33FFFFFF)) { Store.setMain(mode, page) }
+        if (count > 1) Pill("🗑", bg = Color(0x55DC2626)) { askDelete = true }
         Spacer(Modifier.weight(1f))
         Pill("✓ סיום", bg = Look.accentColor) { Ui.edit = false }
     }

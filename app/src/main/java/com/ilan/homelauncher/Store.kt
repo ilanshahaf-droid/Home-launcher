@@ -22,7 +22,7 @@ data class Rule(val day: Int, val from: Int, val to: Int, val label: String)
  * kind "" = a real Android widget (id from AppWidgetHost); otherwise a built-in one ("clock", "agenda", "battery", "note") with a negative id.
  * card = draw a card behind it.
  */
-data class WidgetRef(val id: Int, val h: Int, val kind: String = "", val card: Boolean = false)
+data class WidgetRef(val id: Int, val h: Int, val kind: String = "", val card: Boolean = false, val prov: String = "")
 
 /** An app folder; it sits on a page as the key "folder:<id>" */
 data class Folder(val name: String, val apps: List<String>, val color: Int = 0)
@@ -50,6 +50,7 @@ object Store {
     var seeded by mutableStateOf(false)
     var folders by mutableStateOf(mapOf<String, Folder>())
     var notes by mutableStateOf(mapOf<Int, String>())
+    var mainPage by mutableStateOf(mapOf<Mode, Int>())
 
     val defaultRules = listOf(
         Rule(Calendar.MONDAY, 16 * 60, 19 * 60, "ק.ש.ר · מערך הפרחים"),
@@ -69,7 +70,7 @@ object Store {
             pages.forEach { (m, l) ->
                 put(m.key, JSONArray(l.map { pg ->
                     JSONObject().put("apps", JSONArray(pg.apps))
-                        .put("widgets", JSONArray(pg.widgets.map { JSONObject().put("id", it.id).put("h", it.h).put("kind", it.kind).put("card", it.card) }))
+                        .put("widgets", JSONArray(pg.widgets.map { JSONObject().put("id", it.id).put("h", it.h).put("kind", it.kind).put("card", it.card).put("prov", it.prov) }))
                 }))
             }
         })
@@ -85,13 +86,14 @@ object Store {
         put("folders", JSONObject().apply { folders.forEach { (id, f) ->
             put(id, JSONObject().put("name", f.name).put("apps", JSONArray(f.apps)).put("color", f.color)) } })
         put("notes", JSONObject().apply { notes.forEach { (id, t) -> put(id.toString(), t) } })
+        put("mainPage", JSONObject().apply { mainPage.forEach { (m, i) -> put(m.key, i) } })
     }
 
     private fun strs(a: JSONArray?) = if (a == null) emptyList() else (0 until a.length()).map { a.optString(it) }.filter { it.isNotBlank() }
 
     fun load(j: JSONObject, keepWidgets: Boolean = false) {
         fun widgetsOf(a: JSONArray?) = if (a == null) emptyList() else (0 until a.length()).mapNotNull { i ->
-            a.optJSONObject(i)?.let { WidgetRef(it.optInt("id"), it.optInt("h", 160), it.optString("kind", ""), it.optBoolean("card", false)) }
+            a.optJSONObject(i)?.let { WidgetRef(it.optInt("id"), it.optInt("h", 160), it.optString("kind", ""), it.optBoolean("card", false), it.optString("prov", "")) }
         }
         val old = pages
         val loaded = Mode.entries.associateWith { m ->
@@ -122,6 +124,7 @@ object Store {
         folders = j.optJSONObject("folders")?.let { fj ->
             fj.keys().asSequence().associateWith { id -> fj.getJSONObject(id).let { Folder(it.optString("name", "תיקייה"), strs(it.optJSONArray("apps")), it.optInt("color", 0)) } }
         } ?: emptyMap()
+        mainPage = Mode.entries.associateWith { j.optJSONObject("mainPage")?.optInt(it.key, 0) ?: 0 }
         notes = j.optJSONObject("notes")?.let { nj -> nj.keys().asSequence().mapNotNull { k -> k.toIntOrNull()?.let { it to nj.optString(k) } }.toMap() } ?: emptyMap()
     }
 
@@ -152,12 +155,17 @@ object Store {
     fun removePage(m: Mode, i: Int): List<Int> {
         val l = pagesOf(m).toMutableList(); if (l.size <= 1 || i !in l.indices) return emptyList()
         val gone = l.removeAt(i).widgets.map { it.id }
+        val mp = mainPage[m] ?: 0
+        if (mp > i || mp >= l.size) mainPage = mainPage + (m to (mp - 1).coerceAtLeast(0))
         pages = pages + (m to l); save(); return gone
     }
     fun movePage(m: Mode, i: Int, by: Int) {
         val l = pagesOf(m).toMutableList(); val j = i + by
         if (i !in l.indices || j !in l.indices) return
-        val p = l.removeAt(i); l.add(j, p); pages = pages + (m to l); save()
+        val p = l.removeAt(i); l.add(j, p); pages = pages + (m to l)
+        val mp = mainPage[m] ?: 0
+        if (mp == i) mainPage = mainPage + (m to j) else if (mp == j) mainPage = mainPage + (m to i)
+        save()
     }
 
     fun updateDock(l: List<String>) { dock = l.distinct().take(5); save() }
@@ -175,6 +183,14 @@ object Store {
     }
     fun toggleWidgetCard(m: Mode, i: Int, id: Int) = editPage(m, i) {
         it.copy(widgets = it.widgets.map { w -> if (w.id == id) w.copy(card = !w.card) else w })
+    }
+    fun replaceWidget(m: Mode, i: Int, oldId: Int, w: WidgetRef) = editPage(m, i) {
+        it.copy(widgets = it.widgets.map { x -> if (x.id == oldId) w else x })
+    }
+    /** Where a widget sits: (mode, page) */
+    fun findWidget(id: Int): Pair<Mode, Int>? {
+        pages.forEach { (m, l) -> l.forEachIndexed { i, p -> if (p.widgets.any { it.id == id }) return m to i } }
+        return null
     }
     fun setNote(id: Int, t: String) { notes = notes + (id to t); save() }
 
@@ -231,7 +247,11 @@ object Store {
 
     fun autoMode(now: Long = System.currentTimeMillis()) = if (activeRule(now) != null) Mode.WORK else Mode.HOME
 
+    fun mainOf(m: Mode) = (mainPage[m] ?: 0).coerceIn(0, pagesOf(m).size - 1)
+    fun setMain(m: Mode, i: Int) { mainPage = mainPage + (m to i); save() }
+
     fun mode(now: Long = System.currentTimeMillis()): Mode {
+        if (Look.singleMode) return Mode.HOME
         val mm = manualMode
         if (mm != null && manualUntil > now) return mm
         return if (auto) autoMode(now) else (mm ?: Mode.HOME)

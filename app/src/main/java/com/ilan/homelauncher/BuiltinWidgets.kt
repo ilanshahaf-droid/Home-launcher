@@ -39,6 +39,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -53,7 +55,9 @@ import java.util.Locale
 @Composable
 fun BuiltinWidget(w: WidgetRef) {
     when (w.kind) {
-        "clock" -> ClockWidget()
+        "clock" -> ClockWidget(w.h)
+        "modes" -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { ModeBar(Store.mode()) }
+        "schedule" -> Box(Modifier.fillMaxSize()) { CalendarCard(System.currentTimeMillis()) }
         "agenda" -> AgendaWidget()
         "battery" -> BatteryWidget()
         "note" -> NoteWidget(w.id)
@@ -63,16 +67,24 @@ fun BuiltinWidget(w: WidgetRef) {
 
 private val heb = Locale("he")
 
+/** Big clock; style from the design settings (1 = bold serif italic like the Samsung clock) */
 @Composable
-private fun ClockWidget() {
+private fun ClockWidget(h: Int) {
     var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
     LaunchedEffect(Unit) { while (true) { now = System.currentTimeMillis(); delay(1000L * (60 - (now / 1000 % 60))) } }
     val c = LocalContext.current
+    val big = (h * 0.5f).coerceIn(40f, 140f)
+    val style = when (Look.clockStyle) {
+        1 -> LocalTextStyle.current.copy(fontFamily = FontFamily.Serif, fontStyle = FontStyle.Italic, fontWeight = FontWeight.Bold)
+        2 -> LocalTextStyle.current.copy(fontWeight = FontWeight.Bold)
+        else -> LocalTextStyle.current.copy(fontWeight = FontWeight.Light)
+    }.copy(shadow = textShadow)
     Column(Modifier.fillMaxSize().clickable {
         runCatching { c.startActivity(Intent(android.provider.AlarmClock.ACTION_SHOW_ALARMS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
     }, verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
-        Text(SimpleDateFormat("HH:mm", heb).format(Date(now)), color = Color.White, fontSize = 64.sp, fontWeight = FontWeight.Light)
-        Text(SimpleDateFormat("EEEE, d בMMMM yyyy", heb).format(Date(now)), color = Soft, fontSize = 16.sp)
+        Text(SimpleDateFormat("HH:mm", heb).format(Date(now)), color = Color.White, fontSize = big.sp, style = style, maxLines = 1)
+        Text(SimpleDateFormat("EEEE, d MMMM", heb).format(Date(now)), color = Color(0xDDFFFFFF), fontSize = (big * 0.3f).coerceIn(14f, 30f).sp,
+            style = LocalTextStyle.current.copy(shadow = textShadow, letterSpacing = 2.sp))
     }
 }
 

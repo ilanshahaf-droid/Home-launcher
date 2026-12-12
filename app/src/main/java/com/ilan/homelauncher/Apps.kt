@@ -104,6 +104,55 @@ object Apps {
         if (!placed) Store.addFav(Mode.HOME, Store.pagesOf(Mode.HOME).size - 1, key)
     }
 
+    private fun norm(s: String) = s.lowercase().replace(Regex("[\\s\\-_.'’״\"׳:·]"), "")
+
+    /** Finds an installed app (or one of the web apps) by the name shown under its icon */
+    fun byLabel(name: String): String? {
+        if (name.startsWith("pkg:")) return all.firstOrNull { it.pkg == name.removePrefix("pkg:") }?.key
+        val n = norm(name); if (n.isEmpty()) return null
+        all.firstOrNull { norm(it.label) == n }?.let { return it.key }
+        web.firstOrNull { norm(it.name) == n }?.let { return it.key }
+        val starts = all.filter { norm(it.label).startsWith(n) || n.startsWith(norm(it.label)) }
+        if (starts.size == 1) return starts[0].key
+        val cont = all.filter { norm(it.label).contains(n) }
+        return if (cont.size == 1) cont[0].key else null
+    }
+
+    /**
+     * Prepares a layout file written from screenshots: "label:<name>" → the real app, unknown ones dropped,
+     * widgets get ids. Returns the names that were not found.
+     */
+    fun resolveImport(j: org.json.JSONObject): List<String> {
+        val missing = mutableListOf<String>()
+        fun fix(a: org.json.JSONArray?): org.json.JSONArray {
+            val out = org.json.JSONArray()
+            if (a == null) return out
+            for (i in 0 until a.length()) {
+                val k = a.optString(i)
+                if (k.startsWith("label:") || k.startsWith("pkg:")) {
+                    val r = byLabel(k.removePrefix("label:"))
+                    if (r != null) out.put(r) else missing += k.removePrefix("label:").removePrefix("pkg:")
+                } else out.put(k)
+            }
+            return out
+        }
+        var wid = -((System.currentTimeMillis() % 100_000_000L).toInt() + 1000)
+        j.optJSONObject("pages")?.let { pj ->
+            pj.keys().forEach { m ->
+                val arr = pj.optJSONArray(m) ?: return@forEach
+                for (i in 0 until arr.length()) {
+                    val pg = arr.optJSONObject(i) ?: continue
+                    pg.put("apps", fix(pg.optJSONArray("apps")))
+                    pg.optJSONArray("widgets")?.let { wa -> for (x in 0 until wa.length()) wa.optJSONObject(x)?.let { if (it.optInt("id") == 0) it.put("id", wid--) } }
+                }
+            }
+        }
+        j.optJSONObject("folders")?.let { fj -> fj.keys().forEach { id -> fj.optJSONObject(id)?.let { it.put("apps", fix(it.optJSONArray("apps"))) } } }
+        j.put("dock", fix(j.optJSONArray("dock")))
+        j.put("seeded", true)
+        return missing.distinct()
+    }
+
     fun installed(pkg: String) = all.any { it.pkg == pkg }
     fun firstOf(vararg pkgs: String) = pkgs.firstNotNullOfOrNull { p -> all.firstOrNull { it.pkg == p }?.key }
 

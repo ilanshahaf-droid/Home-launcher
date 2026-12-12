@@ -18,6 +18,7 @@ object Widgets {
     private var pendingId = -1
     private var pendingMode = Mode.HOME
     private var pendingPage = 0
+    private var pendingReplace: WidgetRef? = null
 
     fun init(c: Context) {
         if (::host.isInitialized) return
@@ -39,9 +40,9 @@ object Widgets {
         return (info.minHeight / d).toInt().coerceIn(90, 420)
     }
 
-    fun add(a: Activity, info: AppWidgetProviderInfo, mode: Mode, page: Int) {
+    fun add(a: Activity, info: AppWidgetProviderInfo, mode: Mode, page: Int, replace: WidgetRef? = null) {
         val id = host.allocateAppWidgetId()
-        pendingId = id; pendingMode = mode; pendingPage = page
+        pendingId = id; pendingMode = mode; pendingPage = page; pendingReplace = replace
         if (mgr.bindAppWidgetIdIfAllowed(id, info.provider)) configure(a, id, info)
         else runCatching {
             @Suppress("DEPRECATION")
@@ -59,7 +60,10 @@ object Widgets {
 
     private fun finish(c: Context, id: Int) {
         val info = mgr.getAppWidgetInfo(id) ?: run { host.deleteAppWidgetId(id); return }
-        Store.addWidget(pendingMode, pendingPage, WidgetRef(id, defaultHeight(c, info)))
+        val r = pendingReplace
+        if (r != null) Store.replaceWidget(pendingMode, pendingPage, r.id, WidgetRef(id, r.h, card = r.card))
+        else Store.addWidget(pendingMode, pendingPage, WidgetRef(id, defaultHeight(c, info)))
+        pendingReplace = null
         pendingId = -1
     }
 
@@ -85,12 +89,22 @@ object Widgets {
     /** The widgets of Ilan's own apps (סדר יום, אנשי הקשר, פסק זמן, הבלוטות'…) */
     fun mine(c: Context) = providers(c).filter { it.provider.packageName.startsWith("com.ilan.") }
 
+    /** "package" or "package/Class" (class may be short, e.g. ".HubWidgetRow") → the provider on this phone */
+    fun findProvider(prov: String): AppWidgetProviderInfo? {
+        if (prov.isBlank()) return null
+        val pkg = prov.substringBefore("/"); val cls = prov.substringAfter("/", "")
+        val all = mgr.installedProviders.filter { it.provider.packageName == pkg }
+        if (cls.isEmpty()) return all.firstOrNull()
+        return all.firstOrNull { it.provider.className == cls || it.provider.className.endsWith(cls) } ?: all.firstOrNull()
+    }
+
     /** The launcher's own widgets */
-    val builtins = listOf("clock" to "שעון ותאריך גדולים", "agenda" to "הלו״ז – רשימה מלאה", "battery" to "סוללה ואחסון", "note" to "פתק מהיר")
+    val builtins = listOf("clock" to "שעון ותאריך גדולים", "modes" to "בחירת מצב (בית / עבודה / נהיגה)", "schedule" to "חלון הלו״ז הקטן",
+        "agenda" to "הלו״ז – רשימה מלאה", "battery" to "סוללה ואחסון", "note" to "פתק מהיר")
     fun addBuiltin(kind: String, m: Mode, page: Int) {
         val id = -((System.currentTimeMillis() % 1_000_000_000L).toInt() + 1)
-        val h = when (kind) { "clock" -> 150; "agenda" -> 230; "battery" -> 110; else -> 160 }
-        Store.addWidget(m, page, WidgetRef(id, h, kind, card = true))
+        val h = when (kind) { "clock" -> 190; "agenda" -> 230; "battery" -> 110; "modes" -> 66; "schedule" -> 96; else -> 160 }
+        Store.addWidget(m, page, WidgetRef(id, h, kind, card = kind !in setOf("clock", "modes", "schedule")))
     }
 
     fun sizeOptions(wDp: Int, hDp: Int) = Bundle().apply {
