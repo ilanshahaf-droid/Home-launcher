@@ -375,7 +375,7 @@ fun Modifier.animatePlacement(): Modifier = composed {
 
 /** A grid of icons in one layout, so icons glide between rows too */
 @Composable
-fun IconGrid(keys: List<String>, cols: Int, slot: Slot, iconSize: Dp, label: Boolean, modifier: Modifier = Modifier) {
+fun IconGrid(keys: List<String>, cols: Int, slot: Slot, iconSize: Dp, label: Boolean, modifier: Modifier = Modifier, extraRowPx: Int = 0) {
     val n = cols.coerceAtLeast(1)
     Layout(modifier = modifier, content = {
         keys.forEach { k ->
@@ -394,9 +394,10 @@ fun IconGrid(keys: List<String>, cols: Int, slot: Slot, iconSize: Dp, label: Boo
         val w = if (c.hasBoundedWidth) c.maxWidth else (n * 80.dp.roundToPx())
         val cw = w / n
         val ps = ms.map { it.measure(Constraints(minWidth = cw, maxWidth = cw)) }
-        val rowH = ps.maxOfOrNull { it.height } ?: 0
+        val base = ps.maxOfOrNull { it.height } ?: 0
+        val rowH = base + extraRowPx            // spare page height spread between the rows
         val rows = (ps.size + n - 1) / n
-        layout(w, rows * rowH) { ps.forEachIndexed { i, p -> p.placeRelative((i % n) * cw, (i / n) * rowH) } }
+        layout(w, rows * rowH) { ps.forEachIndexed { i, p -> p.placeRelative((i % n) * cw, (i / n) * rowH + extraRowPx / 2) } }
     }
 }
 

@@ -76,6 +76,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
@@ -240,6 +241,8 @@ private fun PageContent(act: MainActivity, mode: Mode, i: Int) {
         var fix by remember(sig) { mutableFloatStateOf(FitCache.map[sig] ?: 0f) }
         val iconFit = (estimate - fix).coerceAtLeast(34f)
         val dens = LocalDensity.current.density
+        // free space under the icons is spread evenly between the rows (like Samsung), up to 48dp a row
+        var extra by remember(sig) { mutableIntStateOf(FitCache.extra[sig] ?: 0) }
         Column(Modifier.fillMaxSize().nestedScroll(DrawerMotion.homeConnection).nestedScroll(conn).verticalScroll(scroll)
             .then(if (Ui.resizing != 0) Modifier.pointerInput(Unit) { detectTapGestures { Ui.resizing = 0 } } else Modifier)
             .padding(horizontal = 16.dp)) {
@@ -249,9 +252,14 @@ private fun PageContent(act: MainActivity, mode: Mode, i: Int) {
                 if (!Look.autoFit) { if (fix != 0f) fix = 0f; return@onSizeChanged }
                 // only ever shrinks (from the chosen size), so it settles in a step or two and never pumps up and down
                 if (over > 1f && iconFit > 34f) { fix += (over / n + 0.5f); FitCache.map[sig] = fix }
+                if (Look.spreadRows && keys.isNotEmpty() && !Drag.active) {
+                    val baseH = sz.height - extra * n
+                    val want = ((viewH - baseH - 4 * dens) / n).toInt().coerceIn(0, (48 * dens).toInt())
+                    if (kotlin.math.abs(want - extra) > 2) { extra = want; FitCache.extra[sig] = want }
+                } else if (extra != 0) extra = 0
             }) {
                 rows.forEach { row -> WidgetRow(row, mode, i) }
-                FavGrid(mode, i, Drag.appsFor(mode, i) ?: page.apps, iconFit.dp)
+                FavGrid(mode, i, Drag.appsFor(mode, i) ?: page.apps, iconFit.dp, if (Look.spreadRows) extra else 0)
             }
         }
     }
@@ -510,14 +518,14 @@ fun SmallBtn(s: String, onClick: () -> Unit) =
     }
 
 @Composable
-private fun FavGrid(mode: Mode, page: Int, apps: List<String>, icon: androidx.compose.ui.unit.Dp = Look.iconSize.dp) {
+private fun FavGrid(mode: Mode, page: Int, apps: List<String>, icon: androidx.compose.ui.unit.Dp = Look.iconSize.dp, extraRowPx: Int = 0) {
     val keys = apps.filter { Apps.tile(it) != null }
     if (keys.isEmpty() && !Ui.edit && !Drag.active) return
     Card {
         Column {
             if (keys.isEmpty()) Text(if (Drag.active) "שחרר כאן כדי להוסיף לדף הזה" else "אין עדיין אפליקציות בדף הזה – הוסף למטה",
                 color = Soft, fontSize = 13.sp, modifier = Modifier.padding(vertical = 18.dp))
-            IconGrid(keys, Store.cols, Slot.P(mode, page), icon, label = true, modifier = Modifier.fillMaxWidth())
+            IconGrid(keys, Store.cols, Slot.P(mode, page), icon, label = true, modifier = Modifier.fillMaxWidth(), extraRowPx = extraRowPx)
         }
     }
 }
@@ -619,4 +627,4 @@ private fun Dock() {
 
 @Suppress("unused") private val keepIcons = listOf(Icons.Default.Add, Icons.Default.KeyboardArrowDown)
 
-object FitCache { val map = HashMap<String, Float>() }
+object FitCache { val map = HashMap<String, Float>(); val extra = HashMap<String, Int>() }
