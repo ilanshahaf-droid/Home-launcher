@@ -293,91 +293,95 @@ fun AppMenu() {
     data class Act(val icon: String, val label: String, val run: () -> Unit, val keepOpen: Boolean = false)
     val acts = mutableListOf<Act>()
     if (isFolder) acts += Act("✎", "עריכה", { Ui.openFolder = key })
-    else if (from is PickTarget.Fav) acts += Act("📁", "תיקייה", { sub = 1 }, true)
-    when {
-        from is PickTarget.Fav -> acts += Act("✕", "מחיקה", { Store.removeFav(from.m, from.page, key) })
-        from is PickTarget.Dock -> acts += Act("✕", "מחיקה", { Store.updateDock(Store.dock - key) })
-    }
+    else if (from is PickTarget.Fav) acts += Act("▣", "תיקייה", { sub = 1 }, true)
     if (pkg != null && !isFolder && Apps.canUninstall(c, pkg)) acts += Act("🗑", "הסרה", { Apps.uninstall(c, pkg) })
+    when {
+        from is PickTarget.Fav -> acts += Act("⊖", "מחיקה", { Store.removeFav(from.m, from.page, key) })
+        from is PickTarget.Dock -> acts += Act("⊖", "מחיקה", { Store.updateDock(Store.dock - key) })
+    }
     if (pkg != null && !isFolder) acts += Act("ⓘ", "פרטים", { Apps.info(c, pkg) })
     val more = emptyList<Pair<String, () -> Unit>>()
 
     val r = Drag.icons.values.firstOrNull { it.key == key }?.rect
     val dens = androidx.compose.ui.platform.LocalDensity.current
+    val ink = Color(0xFF1B1D22)
     Box(Modifier.fillMaxSize().background(Color(0x33000000)).clickable(interactionSource = androidx.compose.runtime.remember {
         androidx.compose.foundation.interaction.MutableInteractionSource() }, indication = null) { close() }) {
         androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxSize()) {
             val screenH = maxHeight; val screenW = maxWidth
-            val w = 250.dp
+            val w = (screenW * 0.69f).coerceIn(250.dp, 300.dp)
             val iconTop = with(dens) { (r?.top ?: 300f).toDp() }
             val iconBottom = with(dens) { (r?.bottom ?: 360f).toDp() }
             val cx = with(dens) { ((r?.center?.x) ?: 400f).toDp() }
             val x = (cx - w / 2).coerceIn(10.dp, screenW - w - 10.dp)
-            val below = iconTop < screenH * 0.45f
+            val below = iconTop < screenH * 0.42f
+            val shape = RoundedCornerShape(30.dp)
             Column(Modifier
-                // placed in screen coordinates (left/top), not mirrored by RTL
                 .align(if (below) androidx.compose.ui.AbsoluteAlignment.TopLeft else androidx.compose.ui.AbsoluteAlignment.BottomLeft)
-                .then(if (below) Modifier.padding(top = iconBottom + 4.dp) else Modifier.padding(bottom = screenH - iconTop + 4.dp))
+                .then(if (below) Modifier.padding(top = iconBottom - 18.dp) else Modifier.padding(bottom = screenH - iconTop - 6.dp))
                 .absoluteOffset(x = x)
-                .width(w).heightIn(max = screenH * 0.6f)
-                .shadow(12.dp, RoundedCornerShape(20.dp)).clip(RoundedCornerShape(20.dp))
-                .background(Color(0xF2202634))
-                .clickable(interactionSource = androidx.compose.runtime.remember { androidx.compose.foundation.interaction.MutableInteractionSource() }, indication = null) {}
-                .padding(vertical = 6.dp)) {
+                .width(w).heightIn(max = screenH * 0.62f)
+                .shadow(16.dp, shape).clip(shape)
+                .background(Color(0xF0E9EBEF))
+                .clickable(interactionSource = androidx.compose.runtime.remember { androidx.compose.foundation.interaction.MutableInteractionSource() }, indication = null) {}) {
+                // title: app name and ⓘ (like Samsung)
+                androidx.compose.foundation.layout.Row(Modifier.fillMaxWidth().padding(start = 22.dp, end = 14.dp, top = 16.dp, bottom = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically) {
+                    Text(t.label, color = ink, fontSize = 19.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f), textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+                    if (pkg != null && !isFolder) Box(Modifier.size(36.dp).clip(CircleShape).clickable { close(); Apps.info(c, pkg) },
+                        contentAlignment = Alignment.Center) { Text("ⓘ", color = ink, fontSize = 22.sp) }
+                }
                 Column(Modifier.weight(1f, fill = false).verticalScroll(androidx.compose.foundation.rememberScrollState())) {
-                    when (sub) {
-                        1 -> {
-                            MenuRow("‹", "חזרה", dim = true) { sub = 0 }
-                            if (from is PickTarget.Fav) {
-                                MenuRow("＋", "תיקייה חדשה") { close(); Ui.openFolder = Store.makeFolderAt(from.m, from.page, key) }
-                                Store.allApps(from.m).filter { it.startsWith("folder:") }.forEach { fk ->
-                                    MenuRow("📁", Store.folder(fk)?.name ?: "") { close(); Store.removeFav(from.m, from.page, key); Store.addToFolder(fk, key) }
-                                }
+                    if (sub == 1) {
+                        MenuRow("‹", "חזרה", ink, dim = true) { sub = 0 }
+                        if (from is PickTarget.Fav) {
+                            MenuRow("＋", "תיקייה חדשה", ink) { close(); Ui.openFolder = Store.makeFolderAt(from.m, from.page, key) }
+                            Store.allApps(from.m).filter { it.startsWith("folder:") }.forEach { fk ->
+                                MenuRow("📁", Store.folder(fk)?.name ?: "", ink) { close(); Store.removeFav(from.m, from.page, key); Store.addToFolder(fk, key) }
                             }
                         }
-                        2 -> {
-                            MenuRow("‹", "חזרה", dim = true) { sub = 0 }
-                            more.forEach { (l, act) -> MenuRow("", l) { close(); act() } }
-                        }
-                        else -> {
-                            sc.forEach { s ->
-                                val ic = androidx.compose.runtime.remember(s.id) { Shortcuts.icon(c, s)?.let { d -> runCatching { d.toBitmap(56, 56).asImageBitmap() }.getOrNull() } }
-                                androidx.compose.foundation.layout.Row(Modifier.fillMaxWidth().clickable { close(); Shortcuts.start(c, s) }
-                                    .padding(horizontal = 14.dp, vertical = 9.dp), verticalAlignment = Alignment.CenterVertically) {
-                                    if (ic != null) Image(ic, null, Modifier.size(22.dp)) else Spacer(Modifier.size(22.dp))
-                                    Spacer(Modifier.width(12.dp))
-                                    Text((s.shortLabel ?: s.longLabel ?: "").toString(), color = Color.White, fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                }
+                    } else sc.forEach { s ->
+                        val ic = androidx.compose.runtime.remember(s.id) { Shortcuts.icon(c, s)?.let { d -> runCatching { d.toBitmap(72, 72).asImageBitmap() }.getOrNull() } }
+                        androidx.compose.foundation.layout.Row(Modifier.fillMaxWidth().clickable { close(); Shortcuts.start(c, s) }
+                            .padding(horizontal = 20.dp, vertical = 9.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Box(Modifier.size(34.dp).clip(CircleShape).background(Color.White), contentAlignment = Alignment.Center) {
+                                if (ic != null) Image(ic, null, Modifier.size(24.dp))
                             }
+                            Spacer(Modifier.width(14.dp))
+                            Text((s.shortLabel ?: s.longLabel ?: "").toString(), color = ink, fontSize = 17.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
                     }
                 }
                 if (sub == 0) {
-                    if (sc.isNotEmpty()) Box(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp).height(1.dp).background(Color(0x26FFFFFF)))
-                    androidx.compose.foundation.layout.Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp), horizontalArrangement = Arrangement.SpaceEvenly) {
-                        acts.forEach { a ->
-                            Column(Modifier.weight(1f).clip(RoundedCornerShape(12.dp))
-                                .clickable { if (!a.keepOpen) close(); a.run() }.padding(vertical = 6.dp),
+                    // bottom strip with outline buttons
+                    androidx.compose.foundation.layout.Row(Modifier.fillMaxWidth().padding(top = 8.dp).background(Color(0x14000000))
+                        .padding(horizontal = 6.dp, vertical = 10.dp), horizontalArrangement = Arrangement.SpaceEvenly) {
+                        acts.filter { it.label != "פרטים" }.forEach { a ->
+                            Column(Modifier.weight(1f).clip(RoundedCornerShape(14.dp))
+                                .clickable { if (!a.keepOpen) close(); a.run() }.padding(vertical = 4.dp),
                                 horizontalAlignment = Alignment.CenterHorizontally) {
-                                Text(a.icon, color = Color.White, fontSize = 18.sp)
-                                Text(a.label, color = Soft, fontSize = 10.sp, maxLines = 1, softWrap = false)
+                                Text(a.icon, color = ink, fontSize = 21.sp)
+                                Text(a.label, color = ink, fontSize = 13.sp, maxLines = 1, softWrap = false)
                             }
                         }
                     }
-                }
+                } else Spacer(Modifier.height(10.dp))
             }
         }
     }
 }
 
 @Composable
-private fun MenuRow(icon: String, label: String, dim: Boolean = false, onClick: () -> Unit) {
-    androidx.compose.foundation.layout.Row(Modifier.fillMaxWidth().clickable { onClick() }.padding(horizontal = 14.dp, vertical = 10.dp),
+private fun MenuRow(icon: String, label: String, ink: Color, dim: Boolean = false, onClick: () -> Unit) {
+    androidx.compose.foundation.layout.Row(Modifier.fillMaxWidth().clickable { onClick() }.padding(horizontal = 20.dp, vertical = 11.dp),
         verticalAlignment = Alignment.CenterVertically) {
-        if (icon.isNotEmpty()) { Text(icon, color = if (dim) Soft else Color.White, fontSize = 15.sp, modifier = Modifier.width(24.dp)); Spacer(Modifier.width(8.dp)) }
-        Text(label, color = if (dim) Soft else Color.White, fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(icon, color = if (dim) ink.copy(alpha = 0.5f) else ink, fontSize = 16.sp, modifier = Modifier.width(26.dp))
+        Spacer(Modifier.width(8.dp))
+        Text(label, color = if (dim) ink.copy(alpha = 0.5f) else ink, fontSize = 16.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
+
 
 @Composable
 fun SectionTitle(s: String, modifier: Modifier = Modifier) =

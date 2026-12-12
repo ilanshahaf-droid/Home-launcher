@@ -247,7 +247,7 @@ private fun PageContent(act: MainActivity, mode: Mode, i: Int) {
         val cellW = (maxWidth.value - 32f - 28f) / Store.cols
         Column(Modifier.fillMaxSize().nestedScroll(DrawerMotion.homeConnection).nestedScroll(conn).verticalScroll(scroll, enabled = !Ui.touchWidget)
             .then(if (Ui.resizing != 0) Modifier.pointerInput(Unit) { detectTapGestures { Ui.resizing = 0 } } else Modifier)
-            .padding(horizontal = 16.dp)) {
+            .padding(horizontal = if (Look.cardStyle == 3) 4.dp else 16.dp)) {
             Column(Modifier.onSizeChanged { sz ->
                 // what the page would measure without the fill
                 val used = when (fm) { 1 -> extra * n; 2 -> extra * n; 3 -> extra; else -> 0 }
@@ -430,7 +430,9 @@ private fun RowScope.Seg(label: String, on: Boolean, color: Color, onClick: () -
 
 @Composable
 private fun Card(modifier: Modifier = Modifier, content: @Composable () -> Unit) =
-    Box(modifier.fillMaxWidth().padding(top = 12.dp).clip(Look.cardShape).background(Glass).padding(14.dp)) { content() }
+    // with see-through cards (like Samsung) the icons use the whole width
+    if (Look.cardStyle == 3) Box(modifier.fillMaxWidth().padding(top = 4.dp)) { content() }
+    else Box(modifier.fillMaxWidth().padding(top = 12.dp).clip(Look.cardShape).background(Glass).padding(14.dp)) { content() }
 
 private fun dayLabel(t: Long, now: Long): String {
     val a = Calendar.getInstance().apply { timeInMillis = now }

@@ -73,7 +73,7 @@ private fun ClockWidget(h: Int) {
     var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
     LaunchedEffect(Unit) { while (true) { now = System.currentTimeMillis(); delay(1000L * (60 - (now / 1000 % 60))) } }
     val c = LocalContext.current
-    val big = (h * 0.5f).coerceIn(40f, 140f)
+    val big = (h * 0.56f).coerceIn(40f, 150f)
     val style = when (Look.clockStyle) {
         1 -> LocalTextStyle.current.copy(fontFamily = FontFamily.Serif, fontStyle = FontStyle.Italic, fontWeight = FontWeight.Bold)
         2 -> LocalTextStyle.current.copy(fontWeight = FontWeight.Bold)
@@ -85,7 +85,7 @@ private fun ClockWidget(h: Int) {
         val clockCol = when (Look.clockColor) { 1 -> Color.White.copy(alpha = 0.72f); 2 -> Look.accentColor; else -> Color.White }
         Text(SimpleDateFormat("HH:mm", heb).format(Date(now)), color = clockCol, fontSize = big.sp,
             style = if (Look.clockColor == 1) style.copy(shadow = androidx.compose.ui.graphics.Shadow(Color(0x55000000), blurRadius = 24f)) else style, maxLines = 1)
-        Text(SimpleDateFormat("EEEE, d MMMM", heb).format(Date(now)), color = Color(0xDDFFFFFF), fontSize = (big * 0.3f).coerceIn(14f, 30f).sp,
+        Text(SimpleDateFormat("EEEE, d MMMM", heb).format(Date(now)), color = Color(0xDDFFFFFF), fontSize = (big * 0.3f).coerceIn(14f, 34f).sp,
             style = LocalTextStyle.current.copy(shadow = textShadow, letterSpacing = 2.sp))
         if (Look.clockContext) ContextLine(now)
     }

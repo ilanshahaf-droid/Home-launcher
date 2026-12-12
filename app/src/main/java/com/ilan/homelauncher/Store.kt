@@ -293,6 +293,8 @@ object Store {
     }
 
     /** Replaces a key everywhere (pages of both modes, dock, folders) */
+    fun allKeys(): Set<String> = (pages.values.flatMap { l -> l.flatMap { it.apps } } + dock + folders.values.flatMap { it.apps }).toSet()
+
     fun replaceKey(old: String, new: String) {
         pages = pages.mapValues { (_, l) -> l.map { pg -> pg.copy(apps = pg.apps.map { if (it == old) new else it }) } }
         dock = dock.map { if (it == old) new else it }

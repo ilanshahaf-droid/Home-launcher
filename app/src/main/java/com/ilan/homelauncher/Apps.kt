@@ -77,7 +77,7 @@ object Apps {
                 AppEntry(k, it.componentName.packageName, it.componentName.className, it.label.toString())
             }.filter { it.pkg != app.packageName }.sortedWith { a, b -> col.compare(a.label, b.label) }
             main.post {
-                all = entries; seedDefaults(app)
+                all = entries; seedDefaults(app); useInstalledWebApps()
                 if (added != null && Look.autoAdd) autoAdd(added)
             }
         }.start()
@@ -108,6 +108,21 @@ object Apps {
     }
 
     private fun norm(s: String) = s.lowercase().replace(Regex("[\\s\\-_.'’״\"׳:·]"), "")
+
+    /**
+     * The sites that are installed on the phone as apps (Chrome/Samsung web apps) are used as those apps,
+     * so they get their own shortcuts, "remove" and "details" like on the Samsung screen.
+     */
+    fun useInstalledWebApps() {
+        val used = Store.allKeys()
+        web.forEach { w ->
+            if (w.key !in used) return@forEach
+            val n = norm(w.name)
+            val cand = all.filter { a -> val l = norm(a.label); l == n || l.startsWith(n) || (n.length >= 4 && n.startsWith(l) && l.length >= 4) }
+            val pick = cand.firstOrNull { it.pkg.contains("webapk") } ?: cand.singleOrNull() ?: return@forEach
+            Store.replaceKey(w.key, pick.key)
+        }
+    }
 
     /** Finds an installed app (or one of the web apps) by the name shown under its icon */
     fun byLabel(name: String): String? {
