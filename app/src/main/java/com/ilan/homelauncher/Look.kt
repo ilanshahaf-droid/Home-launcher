@@ -87,7 +87,11 @@ object Look {
     var fixedTop by mutableStateOf(true)       // clock, mode switch and schedule fixed at the top (off = add them as widgets)
     var clockStyle by mutableStateOf(0)        // 0 light, 1 bold serif italic (Samsung-like), 2 bold round
     var folderLook by mutableStateOf(2)        // 0 colored, 1 grey like Samsung, 2 clean glass
-    var folderGrid by mutableStateOf(4)        // apps shown on a folder icon: 4 (2×2) or 9 (3×3)
+    var folderGrid by mutableStateOf(4)
+    var timeBg by mutableStateOf(false)        // background gets darker / warmer towards the evening
+    var accentAuto by mutableStateOf(false)    // accent color taken from the wallpaper
+    var wallColor by mutableStateOf(0)         // (filled from the wallpaper on resume)
+    var clockColor by mutableStateOf(0)        // 0 white, 1 soft see-through, 2 accent / wallpaper color        // apps shown on a folder icon: 4 (2×2) or 9 (3×3)
 
     fun init(c: Context) {
         p = c.applicationContext.getSharedPreferences("look", Context.MODE_PRIVATE)
@@ -103,6 +107,7 @@ object Look {
         .put("haptics", haptics).put("swipeNotif", swipeNotif).put("lockLayout", lockLayout).put("autoAdd", autoAdd).put("folderCols", folderCols)
         .put("badges", badges).put("singleMode", singleMode).put("fixedTop", fixedTop).put("clockStyle", clockStyle)
         .put("folderLook", folderLook).put("folderGrid", folderGrid)
+        .put("timeBg", timeBg).put("accentAuto", accentAuto).put("clockColor", clockColor)
 
     fun load(j: JSONObject) {
         font = j.optInt("font", 0).coerceIn(0, fonts.size - 1)
@@ -128,6 +133,7 @@ object Look {
         badges = j.optInt("badges", 2).coerceIn(0, 2); singleMode = j.optBoolean("singleMode", false)
         fixedTop = j.optBoolean("fixedTop", true); clockStyle = j.optInt("clockStyle", 0).coerceIn(0, 2)
         folderLook = j.optInt("folderLook", 2).coerceIn(0, 2); folderGrid = if (j.optInt("folderGrid", 4) == 9) 9 else 4
+        timeBg = j.optBoolean("timeBg", false); accentAuto = j.optBoolean("accentAuto", false); clockColor = j.optInt("clockColor", 0).coerceIn(0, 2)
     }
 
     fun save() { p.edit().putString("all", toJson().toString()).apply() }
@@ -145,7 +151,29 @@ object Look {
 
     // ---------- derived values used by the UI ----------
     val family get() = fonts[font].family
-    val accentColor get() = Color(accents[accent])
+    val accentColor get() = if (accentAuto && wallColor != 0) Color(wallColor) else Color(accents[accent])
+
+    /** Reads the wallpaper's main color (for "accent from the wallpaper"); made light enough to show on dark glass */
+    fun readWallpaper(c: Context) {
+        val col = runCatching {
+            android.app.WallpaperManager.getInstance(c).getWallpaperColors(android.app.WallpaperManager.FLAG_SYSTEM)?.primaryColor?.toArgb()
+        }.getOrNull() ?: return
+        val hsv = FloatArray(3); android.graphics.Color.colorToHSV(col, hsv)
+        hsv[1] = hsv[1].coerceAtLeast(0.35f); hsv[2] = hsv[2].coerceAtLeast(0.75f)
+        wallColor = android.graphics.Color.HSVToColor(hsv)
+    }
+
+    /** Extra shade over the background by the time of day (when "רקע לפי שעה" is on) */
+    fun timeShade(now: Long): Color {
+        if (!timeBg) return Color.Transparent
+        val h = java.util.Calendar.getInstance().apply { timeInMillis = now }.get(java.util.Calendar.HOUR_OF_DAY)
+        return when (h) {
+            in 6..16 -> Color.Transparent
+            in 17..18 -> Color(0x261A0E00)      // golden hour: a little warm
+            in 19..21 -> Color(0x4D140A00)      // evening: warmer and darker
+            else -> Color(0x80000008)           // night: dark
+        }
+    }
     val radius: Dp get() = corner.dp
     val cardShape get() = RoundedCornerShape(corner.dp)
     fun cardColor(extra: Float = 0f): Color = when (cardStyle) {

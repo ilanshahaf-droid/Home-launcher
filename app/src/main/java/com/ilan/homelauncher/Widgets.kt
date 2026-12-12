@@ -103,13 +103,17 @@ object Widgets {
     fun mine(c: Context) = providers(c).filter { it.provider.packageName.startsWith("com.ilan.") }
 
     /** "package" or "package/Class" (class may be short, e.g. ".HubWidgetRow") → the provider on this phone */
-    fun findProvider(prov: String): AppWidgetProviderInfo? {
+    /** exact = when a class was named and is not found, return null (the user then picks) instead of the app's first widget */
+    fun findProvider(prov: String, exact: Boolean = false): AppWidgetProviderInfo? {
         if (prov.isBlank()) return null
         val pkg = prov.substringBefore("/"); val cls = prov.substringAfter("/", "")
         val all = mgr.installedProviders.filter { it.provider.packageName == pkg }
-        if (cls.isEmpty()) return all.firstOrNull()
-        return all.firstOrNull { it.provider.className == cls || it.provider.className.endsWith(cls) } ?: all.firstOrNull()
+        if (cls.isEmpty()) return if (exact && all.size > 1) null else all.firstOrNull()
+        return all.firstOrNull { it.provider.className == cls || it.provider.className.endsWith(cls) }
+            ?: all.firstOrNull { it.provider.className.contains(cls.removeSuffix("Provider").removePrefix("."), ignoreCase = true) }
+            ?: if (exact) null else all.firstOrNull()
     }
+    fun ofPackage(prov: String) = mgr.installedProviders.filter { it.provider.packageName == prov.substringBefore("/") }
 
     /** The launcher's own widgets */
     val builtins = listOf("clock" to "שעון ותאריך גדולים", "modes" to "בחירת מצב (בית / עבודה / נהיגה)", "schedule" to "חלון הלו״ז הקטן",

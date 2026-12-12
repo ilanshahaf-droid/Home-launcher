@@ -85,12 +85,16 @@ fun DesignScreen() {
                 }
             }
 
+            Toggle("רקע לפי שעה (חם בערב, כהה בלילה)", Look.timeBg) { ch { Look.timeBg = it } }
+
             SectionTitle("כרטיסים ושדות")
             Chips(Look.cardStyles, Look.cardStyle) { ch { Look.cardStyle = it } }
             SliderRow("אטימות", "${(Look.cardAlpha * 100).toInt()}%", Look.cardAlpha, 0.15f..1f) { ch { Look.cardAlpha = it } }
             SliderRow("עיגול פינות", "${Look.corner}", Look.corner.toFloat(), 0f..36f) { ch { Look.corner = it.toInt() } }
 
             SectionTitle("צבע הדגשה")
+            val ctx2 = androidx.compose.ui.platform.LocalContext.current
+            Toggle("לפי צבעי הטפט (אוטומטי)", Look.accentAuto) { ch { Look.accentAuto = it; if (it) Look.readWallpaper(ctx2) } }
             Swatches(Look.accents.map { Brush.linearGradient(listOf(Color(it), Color(it))) }, Look.accent) { ch { Look.accent = it } }
 
             SectionTitle("מסכים")
@@ -100,6 +104,8 @@ fun DesignScreen() {
                 color = Soft, fontSize = 12.sp)
             Text("סגנון השעון הגדול", color = Color.White, fontSize = 14.sp, modifier = Modifier.padding(top = 6.dp))
             Chips(listOf("דק", "נטוי ומודגש (כמו בסמסונג)", "עבה"), Look.clockStyle) { ch { Look.clockStyle = it } }
+            Text("צבע השעון", color = Color.White, fontSize = 14.sp, modifier = Modifier.padding(top = 6.dp))
+            Chips(listOf("לבן", "שקוף ועדין (מתמזג ברקע)", "בצבע ההדגשה"), Look.clockColor) { ch { Look.clockColor = it } }
 
             SectionTitle("מספרים על הסמלים")
             Chips(listOf("בלי", "נקודה", "מספר"), Look.badges) { ch { Look.badges = it } }

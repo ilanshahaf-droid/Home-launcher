@@ -174,7 +174,7 @@ fun AppIcon(key: String, size: Dp = 54.dp, label: Boolean = true, from: PickTarg
                     val mini = (size * (if (n == 3) 0.78f else 0.76f) - gap * (n - 1)) / n
                     val fShape = if (Look.folderLook >= 1) RoundedCornerShape(size * 0.34f) else webShape
                     Box(Modifier.size(size).then(if (Look.folderLook == 2) Modifier else Modifier.shadow(4.dp, fShape)).clip(fShape)
-                        .background(when (Look.folderLook) { 1 -> Color(0xCCB9BCC2); 2 -> Color(0x40FFFFFF); else -> t.color.copy(alpha = 0.55f) })
+                        .background(folderBg(t.folder, t.color))
                         .then(if (Look.folderLook == 2) Modifier.border(1.dp, Color(0x55FFFFFF), fShape) else Modifier),
                         contentAlignment = Alignment.Center) {
                         Column(verticalArrangement = Arrangement.spacedBy(gap)) {
@@ -211,7 +211,9 @@ fun AppIcon(key: String, size: Dp = 54.dp, label: Boolean = true, from: PickTarg
         }
         if (label) {
             Spacer(Modifier.height(4.dp))
-            Text(t.label, color = Color.White, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
+            val fl = t.folder
+            Text(t.label, color = if (fl != null && fl.labelColor != 0L) Color(fl.labelColor) else Color.White,
+                fontSize = if (fl != null && fl.labelSize > 0f) fl.labelSize.sp else 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
                 textAlign = TextAlign.Center, style = LocalTextStyle.current.copy(shadow = textShadow), modifier = Modifier.width(size + 18.dp))
         }
     }
@@ -225,6 +227,13 @@ fun CellWidget(id: Int, size: Dp) {
     androidx.compose.ui.viewinterop.AndroidView(modifier = Modifier.size(size + 12.dp), factory = { ctx ->
         Widgets.host.createView(ctx, id, info).apply { setAppWidget(id, info); setPadding(0, 0, 0, 0) }
     }, update = { v -> runCatching { v.updateAppWidgetOptions(Widgets.sizeOptions(size.value.toInt() + 12, size.value.toInt() + 12)) } })
+}
+
+/** A folder's own background (from its ⋯ settings), else the design default */
+fun folderBg(f: Folder, base: Color): Color {
+    val def = when (Look.folderLook) { 1 -> Color(0xCCB9BCC2); 2 -> Color(0x40FFFFFF); else -> base.copy(alpha = 0.55f) }
+    val c = if (f.bg != 0L) Color(f.bg) else def
+    return if (f.alpha >= 0f) c.copy(alpha = f.alpha) else c
 }
 
 /** Small icon used inside a folder tile */

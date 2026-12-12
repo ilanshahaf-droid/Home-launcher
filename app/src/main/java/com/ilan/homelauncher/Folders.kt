@@ -23,6 +23,7 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.Text
+import androidx.compose.material3.Slider
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -38,7 +39,34 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.window.Dialog
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
+
+private val FOLDER_BGS = listOf(0L, 0xFFFFFFFF, 0xFFB9BCC2, 0xFF1F2937, 0xFF6366F1, 0xFF14B8A6, 0xFF22C55E, 0xFFF97316, 0xFFEC4899, 0xFFEAB308, 0xFF3B82F6)
+private val FOLDER_TEXT = listOf(0L, 0xFFFFFFFF, 0xFFE5E7EB, 0xFF111827, 0xFFFDE68A, 0xFFA5F3FC, 0xFFFBCFE8)
+
+/** A row of color dots; 0 = "default" (shown as a crossed dot) */
+@Composable
+private fun Swatch(colors: List<Long>, sel: Long, onPick: (Long) -> Unit) {
+    Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 6.dp, vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        colors.forEach { col ->
+            Box(Modifier.size(28.dp).clip(CircleShape).background(if (col == 0L) Color(0x22FFFFFF) else Color(col))
+                .border(if (col == sel) 3.dp else 1.dp, if (col == sel) Look.accentColor else Color(0x55FFFFFF), CircleShape)
+                .clickable { onPick(col) }, contentAlignment = Alignment.Center) {
+                if (col == 0L) Text("∅", color = Color.White, fontSize = 13.sp)
+            }
+        }
+    }
+}
 
 /**
  * An open folder, kept calm: the name and the apps. Everything else (rename, color, add / remove, ungroup)
@@ -57,8 +85,24 @@ fun FolderDialog() {
     val close = { Ui.openFolder = null }
     val apps = f.apps.filter { Apps.tile(it) != null }
 
-    Dialog(onDismissRequest = close) {
-        Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(30.dp)).background(Color(0xE6131A27))
+    // opens by growing out of the folder icon (like Samsung)
+    val from = Drag.icons.values.firstOrNull { it.key == key }?.rect
+    var shown by remember(key) { mutableStateOf(false) }
+    LaunchedEffect(key) { shown = true }
+    val t by animateFloatAsState(if (shown) 1f else 0f, spring(dampingRatio = 0.82f, stiffness = Spring.StiffnessMediumLow), label = "folder")
+    var panel by remember { mutableStateOf(Rect.Zero) }
+    Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.45f * t.coerceIn(0f, 1f)))
+        .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { close() }) {
+        Column(Modifier.align(Alignment.Center).padding(22.dp).fillMaxWidth()
+            .onGloballyPositioned { panel = it.boundsInRoot() }
+            .graphicsLayer {
+                val ox = if (from != null && panel.width > 0f) (from.center.x - panel.left) / panel.width else 0.5f
+                val oy = if (from != null && panel.height > 0f) (from.center.y - panel.top) / panel.height else 0.5f
+                transformOrigin = TransformOrigin(ox, oy)
+                val sc = 0.12f + 0.88f * t; scaleX = sc; scaleY = sc; alpha = t.coerceIn(0f, 1f)
+            }
+            .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { }
+            .clip(RoundedCornerShape(30.dp)).background(Color(0xE6131A27))
             .border(1.dp, Color(0x22FFFFFF), RoundedCornerShape(30.dp)).padding(horizontal = 14.dp, vertical = 18.dp)) {
             // title row: name (editable when the tools are open) + ⋯
             Row(Modifier.fillMaxWidth().padding(horizontal = 6.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -74,14 +118,21 @@ fun FolderDialog() {
             }
 
             AnimatedVisibility(tools) {
-                Column(Modifier.padding(top = 12.dp)) {
-                    if (Look.folderLook == 0) Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 6.dp),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Apps.folderColors.forEachIndexed { i, col ->
-                            Box(Modifier.size(26.dp).clip(CircleShape).background(Color(col))
-                                .then(if (i == f.color) Modifier.border(3.dp, Color.White, CircleShape) else Modifier)
-                                .clickable { Store.setFolder(id, f.copy(color = i)) })
-                        }
+                Column(Modifier.padding(top = 12.dp).heightIn(max = 300.dp).verticalScroll(rememberScrollState())) {
+                    // the folder's own look: background color, see-through, name size and color
+                    Text("צבע רקע", color = Soft, fontSize = 12.sp, modifier = Modifier.padding(start = 6.dp))
+                    Swatch(FOLDER_BGS, f.bg) { Store.setFolder(id, f.copy(bg = it)) }
+                    Text("שקיפות · ${(((if (f.alpha >= 0f) f.alpha else folderBg(f, Color.Gray).alpha)) * 100).toInt()}%", color = Soft, fontSize = 12.sp,
+                        modifier = Modifier.padding(start = 6.dp, top = 6.dp))
+                    Slider(value = if (f.alpha >= 0f) f.alpha else folderBg(f, Color.Gray).alpha, valueRange = 0.05f..1f,
+                        onValueChange = { Store.setFolder(id, f.copy(alpha = it)) }, modifier = Modifier.padding(horizontal = 6.dp))
+                    Text("גודל השם · ${if (f.labelSize > 0f) f.labelSize.toInt() else 12}", color = Soft, fontSize = 12.sp, modifier = Modifier.padding(start = 6.dp))
+                    Slider(value = if (f.labelSize > 0f) f.labelSize else 12f, valueRange = 9f..18f,
+                        onValueChange = { Store.setFolder(id, f.copy(labelSize = it)) }, modifier = Modifier.padding(horizontal = 6.dp))
+                    Text("צבע השם", color = Soft, fontSize = 12.sp, modifier = Modifier.padding(start = 6.dp))
+                    Swatch(FOLDER_TEXT, f.labelColor) { Store.setFolder(id, f.copy(labelColor = it)) }
+                    Pill("איפוס לעיצוב הכללי", bg = Color(0x1FFFFFFF), modifier = Modifier.padding(top = 6.dp)) {
+                        Store.setFolder(id, f.copy(bg = 0, alpha = -1f, labelSize = 0f, labelColor = 0))
                     }
                     Row(Modifier.padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Pill("＋ הוספה / הסרה", Modifier.weight(1f), bg = Look.accentColor.copy(alpha = 0.55f)) {

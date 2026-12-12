@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.absoluteOffset
 import androidx.compose.ui.AbsoluteAlignment
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.material3.LocalTextStyle
 import androidx.compose.ui.geometry.Rect
@@ -115,7 +116,7 @@ fun HomeScreen(act: MainActivity) {
     }
     val mode = Store.mode(now)
 
-    Column(Modifier.fillMaxSize().background(Look.background()).statusBarsPadding().navigationBarsPadding()) {
+    Column(Modifier.fillMaxSize().background(Look.background()).background(Look.timeShade(now)).statusBarsPadding().navigationBarsPadding()) {
         // fixed top: clock, mode switch, small schedule window. Swipe down here = notifications
         Column(Modifier.fillMaxWidth()
             .drawerSwipe(onPullDown = if (Look.swipeNotif) ({ act.expandNotifications() }) else null)
@@ -213,13 +214,22 @@ private fun PageContent(act: MainActivity, mode: Mode, i: Int) {
         val n = ((keys.size + Store.cols - 1) / Store.cols).coerceAtLeast(1)
         val labelH = if (Look.labels) 4f + 17f * Look.textScale else 0f
         val perRow = (maxHeight.value - widgetsH - 44f) / n
-        val iconFit = (perRow - 12f - labelH).coerceIn(34f, Look.iconSize.toFloat())
+        val estimate = (perRow - 12f - labelH).coerceIn(34f, Look.iconSize.toFloat())
+        // the estimate is then corrected by measuring: while the content is taller than the page, icons shrink a little more
+        val viewH = constraints.maxHeight
+        var fix by remember(keys.size, widgetsH, Look.iconSize, Look.textScale, Look.labels, Store.cols) { mutableFloatStateOf(0f) }
+        val iconFit = (estimate - fix).coerceAtLeast(34f)
+        val dens = LocalDensity.current.density
         Column(Modifier.fillMaxSize().nestedScroll(DrawerMotion.homeConnection).nestedScroll(conn).verticalScroll(scroll)
             .then(if (Ui.resizing != 0) Modifier.pointerInput(Unit) { detectTapGestures { Ui.resizing = 0 } } else Modifier)
             .padding(horizontal = 16.dp)) {
-            rows.forEach { row -> WidgetRow(row, mode, i) }
-            FavGrid(mode, i, Drag.appsFor(mode, i) ?: page.apps, iconFit.dp)
-            Spacer(Modifier.height(16.dp))
+            Column(Modifier.onSizeChanged { sz ->
+                val over = (sz.height - viewH) / dens
+                if (over > 1f && iconFit > 34f) fix += (over / n + 1f)
+            }) {
+                rows.forEach { row -> WidgetRow(row, mode, i) }
+                FavGrid(mode, i, Drag.appsFor(mode, i) ?: page.apps, iconFit.dp)
+            }
         }
     }
 }
@@ -493,13 +503,27 @@ private fun FavGrid(mode: Mode, page: Int, apps: List<String>, icon: androidx.co
 @Composable
 private fun PendingWidget(w: WidgetRef, mode: Mode, page: Int) {
     val c = LocalContext.current
-    val info = remember(w.prov, Apps.all) { Widgets.findProvider(w.prov) }
-    val name = info?.let { Widgets.appLabel(c, it.provider.packageName) + " · " + it.loadLabel(c.packageManager) } ?: w.prov
+    val info = remember(w.prov, Apps.all) { Widgets.findProvider(w.prov, exact = true) }
+    var choose by remember { mutableStateOf(false) }
+    val name = info?.let { Widgets.appLabel(c, it.provider.packageName) + " · " + it.loadLabel(c.packageManager) }
+        ?: (Widgets.appLabel(c, w.prov.substringBefore("/")) + " · בחירת ווידג'ט")
+    if (choose) AlertDialog(onDismissRequest = { choose = false }, containerColor = Color(0xFF172033),
+        title = { Text("איזה ווידג'ט של ${Widgets.appLabel(c, w.prov.substringBefore("/"))}?") },
+        text = {
+            Column {
+                Widgets.ofPackage(w.prov).forEach { pi ->
+                    TextButton(onClick = { choose = false; (c as? MainActivity)?.let { Widgets.add(it, pi, mode, page, replace = w) } },
+                        modifier = Modifier.fillMaxWidth()) { Text(pi.loadLabel(c.packageManager), color = Color.White, modifier = Modifier.fillMaxWidth()) }
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = { choose = false }) { Text("ביטול") } })
     Box(Modifier.fillMaxWidth().height(w.h.dp.coerceAtMost(140.dp)).clip(Look.cardShape)
         .background(Look.accentColor.copy(alpha = 0.25f))
         .clickable {
             val a = c as? MainActivity
             if (info != null && a != null) Widgets.add(a, info, mode, page, replace = w)
+            else if (Widgets.ofPackage(w.prov).isNotEmpty()) choose = true
             else Apps.toast(c, "הווידג'ט לא נמצא בטלפון")
         }.padding(14.dp), contentAlignment = Alignment.Center) {
         Column(horizontalAlignment = Alignment.CenterHorizontally) {

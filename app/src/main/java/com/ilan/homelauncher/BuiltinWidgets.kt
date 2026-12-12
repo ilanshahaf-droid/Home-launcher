@@ -82,7 +82,9 @@ private fun ClockWidget(h: Int) {
     Column(Modifier.fillMaxSize().clickable {
         runCatching { c.startActivity(Intent(android.provider.AlarmClock.ACTION_SHOW_ALARMS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
     }, verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
-        Text(SimpleDateFormat("HH:mm", heb).format(Date(now)), color = Color.White, fontSize = big.sp, style = style, maxLines = 1)
+        val clockCol = when (Look.clockColor) { 1 -> Color.White.copy(alpha = 0.72f); 2 -> Look.accentColor; else -> Color.White }
+        Text(SimpleDateFormat("HH:mm", heb).format(Date(now)), color = clockCol, fontSize = big.sp,
+            style = if (Look.clockColor == 1) style.copy(shadow = androidx.compose.ui.graphics.Shadow(Color(0x55000000), blurRadius = 24f)) else style, maxLines = 1)
         Text(SimpleDateFormat("EEEE, d MMMM", heb).format(Date(now)), color = Color(0xDDFFFFFF), fontSize = (big * 0.3f).coerceIn(14f, 30f).sp,
             style = LocalTextStyle.current.copy(shadow = textShadow, letterSpacing = 2.sp))
         ContextLine(now)

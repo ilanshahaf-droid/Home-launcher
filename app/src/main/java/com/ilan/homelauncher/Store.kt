@@ -26,7 +26,9 @@ data class WidgetRef(val id: Int, val h: Int, val kind: String = "", val card: B
                      val x: Float = 0f, val w: Float = 1f)   // x / w = left edge and width, as parts of the page width
 
 /** An app folder; it sits on a page as the key "folder:<id>" */
-data class Folder(val name: String, val apps: List<String>, val color: Int = 0)
+data class Folder(val name: String, val apps: List<String>, val color: Int = 0,
+                  val bg: Long = 0, val alpha: Float = -1f,          // own background color / see-through (0 / -1 = the design default)
+                  val labelSize: Float = 0f, val labelColor: Long = 0) // own name size (sp) / color (0 = default)
 
 /** One swipeable page of a mode screen */
 data class Page(val apps: List<String> = emptyList(), val widgets: List<WidgetRef> = emptyList())
@@ -85,7 +87,8 @@ object Store {
         put("manualUntil", manualUntil)
         put("seeded", seeded)
         put("folders", JSONObject().apply { folders.forEach { (id, f) ->
-            put(id, JSONObject().put("name", f.name).put("apps", JSONArray(f.apps)).put("color", f.color)) } })
+            put(id, JSONObject().put("name", f.name).put("apps", JSONArray(f.apps)).put("color", f.color)
+                .put("bg", f.bg).put("alpha", f.alpha.toDouble()).put("labelSize", f.labelSize.toDouble()).put("labelColor", f.labelColor)) } })
         put("notes", JSONObject().apply { notes.forEach { (id, t) -> put(id.toString(), t) } })
         put("mainPage", JSONObject().apply { mainPage.forEach { (m, i) -> put(m.key, i) } })
     }
@@ -124,7 +127,8 @@ object Store {
         manualUntil = j.optLong("manualUntil", 0)
         seeded = j.optBoolean("seeded", false)
         folders = j.optJSONObject("folders")?.let { fj ->
-            fj.keys().asSequence().associateWith { id -> fj.getJSONObject(id).let { Folder(it.optString("name", "תיקייה"), strs(it.optJSONArray("apps")), it.optInt("color", 0)) } }
+            fj.keys().asSequence().associateWith { id -> fj.getJSONObject(id).let { Folder(it.optString("name", "תיקייה"), strs(it.optJSONArray("apps")), it.optInt("color", 0),
+                it.optLong("bg", 0), it.optDouble("alpha", -1.0).toFloat(), it.optDouble("labelSize", 0.0).toFloat(), it.optLong("labelColor", 0)) } }
         } ?: emptyMap()
         mainPage = Mode.entries.associateWith { j.optJSONObject("mainPage")?.optInt(it.key, 0) ?: 0 }
         notes = j.optJSONObject("notes")?.let { nj -> nj.keys().asSequence().mapNotNull { k -> k.toIntOrNull()?.let { it to nj.optString(k) } }.toMap() } ?: emptyMap()

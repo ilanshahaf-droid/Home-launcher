@@ -82,6 +82,7 @@ class MainActivity : ComponentActivity() {
         super.onResume()
         Ui.resumed++
         Updates.checkIfDue(this)
+        if (Look.accentAuto) Look.readWallpaper(this)
     }
 
     override fun onNewIntent(intent: Intent) {
