@@ -108,7 +108,7 @@ fun DesignScreen() {
                 bg = Color(0x55F97316)) { Badges.openSettings(ctx) }
 
             SectionTitle("תיקיות")
-            Chips(listOf("צבעוניות", "אפורות כמו בסמסונג"), Look.folderLook) { ch { Look.folderLook = it } }
+            Chips(listOf("צבעוניות", "אפורות כמו בסמסונג", "זכוכית נקייה"), Look.folderLook) { ch { Look.folderLook = it } }
             Chips(listOf("תצוגה 2×2", "תצוגה 3×3"), if (Look.folderGrid == 9) 1 else 0) { ch { Look.folderGrid = if (it == 1) 9 else 4 } }
 
             SectionTitle("פריסה והתנהגות")

@@ -18,6 +18,7 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -171,9 +172,10 @@ fun AppIcon(key: String, size: Dp = 54.dp, label: Boolean = true, from: PickTarg
                     val n = if (Look.folderGrid == 9) 3 else 2
                     val gap = size * (if (n == 3) 0.04f else 0.06f)
                     val mini = (size * (if (n == 3) 0.78f else 0.76f) - gap * (n - 1)) / n
-                    val fShape = if (Look.folderLook == 1) RoundedCornerShape(size * 0.34f) else webShape
-                    Box(Modifier.size(size).shadow(4.dp, fShape).clip(fShape)
-                        .background(if (Look.folderLook == 1) Color(0xCCB9BCC2) else t.color.copy(alpha = 0.55f)),
+                    val fShape = if (Look.folderLook >= 1) RoundedCornerShape(size * 0.34f) else webShape
+                    Box(Modifier.size(size).then(if (Look.folderLook == 2) Modifier else Modifier.shadow(4.dp, fShape)).clip(fShape)
+                        .background(when (Look.folderLook) { 1 -> Color(0xCCB9BCC2); 2 -> Color(0x40FFFFFF); else -> t.color.copy(alpha = 0.55f) })
+                        .then(if (Look.folderLook == 2) Modifier.border(1.dp, Color(0x55FFFFFF), fShape) else Modifier),
                         contentAlignment = Alignment.Center) {
                         Column(verticalArrangement = Arrangement.spacedBy(gap)) {
                             t.folder.apps.filter { Apps.tile(it) != null }.take(n * n).chunked(n).forEach { row ->

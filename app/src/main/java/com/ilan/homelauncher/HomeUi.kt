@@ -14,6 +14,13 @@ import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.key
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.foundation.border
+import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.absoluteOffset
+import androidx.compose.ui.AbsoluteAlignment
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.material3.LocalTextStyle
 import androidx.compose.ui.geometry.Rect
@@ -197,11 +204,116 @@ private fun PageContent(act: MainActivity, mode: Mode, i: Int) {
             override suspend fun onPostFling(consumed: Velocity, available: Velocity): Velocity { pull = 0f; return Velocity.Zero }
         }
     }
-    Column(Modifier.fillMaxSize().nestedScroll(DrawerMotion.homeConnection).nestedScroll(conn).verticalScroll(scroll)
-        .padding(horizontal = 16.dp)) {
-        page.widgets.forEach { w -> key(w.id) { WidgetBox(w, mode, i) } }
-        FavGrid(mode, i, Drag.appsFor(mode, i) ?: page.apps)
-        Spacer(Modifier.height(80.dp))   // empty room so a long-press on the background is easy
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        // --- fit the page on one screen (like Samsung): if apps + widgets are too tall, icons get smaller ---
+        val geo = page.widgets.map { if (Ui.resizing == it.id) ResizeState.geom ?: it else it }
+        val rows = widgetRows(geo)
+        val widgetsH = rows.sumOf { r -> r.maxOf { it.h } + 8 }
+        val keys = (Drag.appsFor(mode, i) ?: page.apps).filter { Apps.tile(it) != null }
+        val n = ((keys.size + Store.cols - 1) / Store.cols).coerceAtLeast(1)
+        val labelH = if (Look.labels) 4f + 17f * Look.textScale else 0f
+        val perRow = (maxHeight.value - widgetsH - 44f) / n
+        val iconFit = (perRow - 12f - labelH).coerceIn(34f, Look.iconSize.toFloat())
+        Column(Modifier.fillMaxSize().nestedScroll(DrawerMotion.homeConnection).nestedScroll(conn).verticalScroll(scroll)
+            .then(if (Ui.resizing != 0) Modifier.pointerInput(Unit) { detectTapGestures { Ui.resizing = 0 } } else Modifier)
+            .padding(horizontal = 16.dp)) {
+            rows.forEach { row -> WidgetRow(row, mode, i) }
+            FavGrid(mode, i, Drag.appsFor(mode, i) ?: page.apps, iconFit.dp)
+            Spacer(Modifier.height(16.dp))
+        }
+    }
+}
+
+/** Widgets whose sides don't overlap share a row (two half-width widgets side by side) */
+private fun widgetRows(ws: List<WidgetRef>): List<List<WidgetRef>> {
+    val out = mutableListOf<MutableList<WidgetRef>>()
+    for (w in ws) {
+        val cur = out.lastOrNull()
+        if (cur != null && cur.none { o -> w.x < o.x + o.w - 0.001f && o.x < w.x + w.w - 0.001f }) cur += w
+        else out += mutableListOf(w)
+    }
+    return out
+}
+
+/** Live size/place of the widget being resized (saved when a handle is let go) */
+object ResizeState { var geom by mutableStateOf<WidgetRef?>(null) }
+
+@Composable
+private fun WidgetRow(row: List<WidgetRef>, mode: Mode, page: Int) {
+    BoxWithConstraints(Modifier.fillMaxWidth().padding(top = 8.dp).height(row.maxOf { it.h }.dp),
+        contentAlignment = AbsoluteAlignment.TopLeft) {
+        val W = maxWidth
+        val wPx = constraints.maxWidth.toFloat()
+        row.forEach { r ->
+            key(r.id) {
+                Box(Modifier.absoluteOffset(x = W * r.x).width(W * r.w).height(r.h.dp)
+                    .onGloballyPositioned { Drag.widgetRects[r.id] = it.boundsInRoot() }) {
+                    DisposableEffect(r.id) { onDispose { Drag.widgetRects.remove(r.id) } }
+                    WidgetBox(r, mode, page)
+                    if (Ui.resizing == r.id) ResizeFrame(r, mode, page, wPx)
+                }
+            }
+        }
+    }
+}
+
+/** Samsung-style frame: drag the sides / corners to resize, the middle to move; ✓ to finish */
+@Composable
+private fun ResizeFrame(r0: WidgetRef, mode: Mode, page: Int, rowPx: Float) {
+    val density = LocalDensity.current.density
+    val stored = Store.pagesOf(mode).getOrNull(page)?.widgets?.firstOrNull { it.id == r0.id } ?: r0
+    if (ResizeState.geom?.id != r0.id) ResizeState.geom = stored
+    fun upd(f: (WidgetRef) -> WidgetRef) { ResizeState.geom = f(ResizeState.geom ?: stored) }
+    fun snap(v: Float) = listOf(0f, 0.25f, 1f / 3, 0.5f, 2f / 3, 0.75f, 1f).firstOrNull { kotlin.math.abs(it - v) < 0.035f } ?: v
+    fun commit() {
+        val g = ResizeState.geom ?: return
+        val x = snap(g.x).coerceIn(0f, 0.8f); val w = snap(g.x + g.w).coerceIn(x + 0.2f, 1f) - x
+        Store.setWidgetGeom(mode, page, g.id, g.h, x, w)
+        ResizeState.geom = Store.pagesOf(mode).getOrNull(page)?.widgets?.firstOrNull { it.id == g.id }
+    }
+    // edges: which sides a handle moves (left, top, right, bottom)
+    @Composable
+    fun BoxScope.Handle(al: Alignment, l: Boolean = false, t: Boolean = false, rt: Boolean = false, b: Boolean = false) {
+        Box(Modifier.align(al).size(30.dp).pointerInput(Unit) {
+            detectDragGestures(onDragEnd = { commit() }, onDragCancel = { commit() }) { ch, d ->
+                ch.consume()
+                upd { g ->
+                    var x = g.x; var w = g.w; var h = g.h.toFloat()
+                    if (l) { val nx = (x + d.x / rowPx).coerceIn(0f, x + w - 0.2f); w += x - nx; x = nx }
+                    if (rt) w = (w + d.x / rowPx).coerceIn(0.2f, 1f - x)
+                    if (t) h -= d.y / density
+                    if (b) h += d.y / density
+                    g.copy(x = x, w = w, h = h.toInt().coerceIn(48, 700))
+                }
+            }
+        }, contentAlignment = Alignment.Center) {
+            Box(Modifier.size(16.dp).clip(CircleShape).background(Color.White).border(3.dp, Look.accentColor, CircleShape))
+        }
+    }
+    var moveY by remember { mutableFloatStateOf(0f) }
+    Box(Modifier.fillMaxSize()) {
+        // the middle: move sideways; a long drag up / down swaps with the widget above / below
+        Box(Modifier.fillMaxSize().padding(14.dp).border(2.dp, Look.accentColor, Look.cardShape)
+            .background(Look.accentColor.copy(alpha = 0.12f), Look.cardShape)
+            .pointerInput(Unit) {
+                detectDragGestures(onDragStart = { moveY = 0f }, onDragEnd = {
+                    val g = ResizeState.geom
+                    if (g != null && kotlin.math.abs(moveY) > g.h * density * 0.6f) Store.moveWidget(mode, page, g.id, if (moveY > 0) 1 else -1)
+                    commit()
+                }) { ch, d ->
+                    ch.consume(); moveY += d.y
+                    upd { g -> g.copy(x = (g.x + d.x / rowPx).coerceIn(0f, 1f - g.w)) }
+                }
+            })
+        Handle(AbsoluteAlignment.TopLeft, l = true, t = true); Handle(Alignment.TopCenter, t = true); Handle(AbsoluteAlignment.TopRight, rt = true, t = true)
+        Handle(AbsoluteAlignment.CenterLeft, l = true); Handle(AbsoluteAlignment.CenterRight, rt = true)
+        Handle(AbsoluteAlignment.BottomLeft, l = true, b = true); Handle(Alignment.BottomCenter, b = true); Handle(AbsoluteAlignment.BottomRight, rt = true, b = true)
+        Row(Modifier.align(Alignment.Center).clip(RoundedCornerShape(20.dp)).background(Color(0xEE172033)).padding(4.dp),
+            horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            Pill(if (r0.card) "▣ רקע" else "▢ רקע", bg = Color(0x33FFFFFF)) { Store.toggleWidgetCard(mode, page, r0.id) }
+            Pill("🗑", bg = Color(0x55DC2626)) { Ui.resizing = 0; ResizeState.geom = null; Widgets.remove(mode, page, r0.id) }
+            Pill("✓", bg = Look.accentColor) { commit(); Ui.resizing = 0; ResizeState.geom = null }
+        }
     }
 }
 
@@ -328,8 +440,8 @@ fun CalendarCard(now: Long) {
 private fun WidgetBox(w: WidgetRef, mode: Mode, page: Int) {
     val info = remember(w.id) { if (w.kind.isEmpty()) Widgets.mgr.getAppWidgetInfo(w.id) else null }
     val title = if (w.kind.isNotEmpty()) Widgets.builtins.firstOrNull { it.first == w.kind }?.second ?: "ווידג'ט" else null
-    Column(Modifier.fillMaxWidth().padding(top = 12.dp)) {
-        if (Ui.edit) Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(GlassStrong).padding(horizontal = 6.dp),
+    Column(Modifier.fillMaxSize()) {
+        if (Ui.edit && Ui.resizing == 0) Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(GlassStrong).padding(horizontal = 6.dp),
             verticalAlignment = Alignment.CenterVertically) {
             Text(title ?: info?.loadLabel(LocalContext.current.packageManager) ?: "ווידג'ט", color = Color.White, fontSize = 13.sp,
                 modifier = Modifier.weight(1f).padding(start = 6.dp), maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -340,18 +452,19 @@ private fun WidgetBox(w: WidgetRef, mode: Mode, page: Int) {
             SmallBtn(if (w.card) "▣" else "▢") { Store.toggleWidgetCard(mode, page, w.id) }
             IconButton(onClick = { Widgets.remove(mode, page, w.id) }) { Icon(Icons.Default.Close, "הסרה", tint = Color(0xFFF87171)) }
         }
-        val frame = Modifier.fillMaxWidth().height(w.h.dp).clip(Look.cardShape)
+        val frame = Modifier.fillMaxWidth().weight(1f).clip(Look.cardShape)
             .then(if (w.card) Modifier.background(Glass).padding(10.dp) else Modifier)
         if (w.kind == "pending") PendingWidget(w, mode, page)
         else if (w.kind.isNotEmpty()) Box(frame) { BuiltinWidget(w) }
         else if (info == null) {
             Card { Text("הווידג'ט כבר לא זמין (האפליקציה הוסרה?). היכנס לעריכה כדי להסיר אותו.", color = Soft, fontSize = 13.sp) }
         } else BoxWithConstraints(frame) {
-            val wDp = maxWidth.value.toInt()
+            val wDp = maxWidth.value.toInt(); val hDp = maxHeight.value.toInt()
             AndroidView(modifier = Modifier.fillMaxSize(), factory = { ctx ->
                 Widgets.host.createView(ctx, w.id, info).apply { setAppWidget(w.id, info) }
             }, update = { v ->
-                runCatching { v.updateAppWidgetOptions(Widgets.sizeOptions(wDp, w.h)) }
+                // the widget hears its real size, so e.g. "מסך בית" switches to its one-line look when short
+                runCatching { v.updateAppWidgetOptions(Widgets.sizeOptions(wDp, hDp)) }
             })
         }
     }
@@ -364,14 +477,14 @@ fun SmallBtn(s: String, onClick: () -> Unit) =
     }
 
 @Composable
-private fun FavGrid(mode: Mode, page: Int, apps: List<String>) {
+private fun FavGrid(mode: Mode, page: Int, apps: List<String>, icon: androidx.compose.ui.unit.Dp = Look.iconSize.dp) {
     val keys = apps.filter { Apps.tile(it) != null }
     if (keys.isEmpty() && !Ui.edit && !Drag.active) return
     Card {
         Column {
             if (keys.isEmpty()) Text(if (Drag.active) "שחרר כאן כדי להוסיף לדף הזה" else "אין עדיין אפליקציות בדף הזה – הוסף למטה",
                 color = Soft, fontSize = 13.sp, modifier = Modifier.padding(vertical = 18.dp))
-            IconGrid(keys, Store.cols, Slot.P(mode, page), Look.iconSize.dp, label = true, modifier = Modifier.fillMaxWidth())
+            IconGrid(keys, Store.cols, Slot.P(mode, page), icon, label = true, modifier = Modifier.fillMaxWidth())
         }
     }
 }

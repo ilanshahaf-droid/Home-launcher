@@ -73,6 +73,7 @@ object Drag {
     class Entry(val key: String, val slot: Slot, val rect: Rect)
 
     val icons = HashMap<String, Entry>()
+    val widgetRects = HashMap<Int, Rect>()          // widgets on screen, for long-press → resize
     var dockRect = Rect.Zero
     var pagerRect = Rect.Zero
     var removeRect = Rect.Zero
@@ -295,7 +296,7 @@ suspend fun PointerInputScope.dragGestures() {
     awaitEachGesture {
         val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
         val onIcon = Drag.hit(down.position)
-        val onPage = Ui.screen == Screen.HOME && DrawerMotion.pos >= 0.999f && Drag.pagerRect.contains(down.position)
+        val onPage = Ui.screen == Screen.HOME && DrawerMotion.pos >= 0.999f && Drag.pagerRect.contains(down.position) && Ui.resizing == 0
         if (onIcon == null && !onPage) return@awaitEachGesture
         // wait for a long press; any movement or lift first = an ordinary tap / scroll
         val r = withTimeoutOrNull(viewConfiguration.longPressTimeoutMillis) {
@@ -311,9 +312,12 @@ suspend fun PointerInputScope.dragGestures() {
             res
         }
         if (r != null) return@awaitEachGesture
-        if (onIcon == null) {   // long press on an empty spot of the page: the home-screen menu
+        if (onIcon == null) {
             if (Look.haptics) Drag.haptic?.performHapticFeedback(HapticFeedbackType.LongPress)
-            if (!Ui.edit) Ui.homeMenu = true
+            // long press on a widget: its resize frame; on an empty spot: the home-screen menu
+            val wid = Drag.widgetRects.entries.firstOrNull { it.value.contains(down.position) }?.key
+            if (wid != null && !Look.lockLayout) Ui.resizing = wid
+            else if (!Ui.edit) Ui.homeMenu = true
             return@awaitEachGesture
         }
         if (Look.haptics) Drag.haptic?.performHapticFeedback(HapticFeedbackType.LongPress)

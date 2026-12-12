@@ -86,7 +86,7 @@ object Look {
     var singleMode by mutableStateOf(false)    // one screen set, no home / work
     var fixedTop by mutableStateOf(true)       // clock, mode switch and schedule fixed at the top (off = add them as widgets)
     var clockStyle by mutableStateOf(0)        // 0 light, 1 bold serif italic (Samsung-like), 2 bold round
-    var folderLook by mutableStateOf(0)        // 0 colored, 1 grey glass like Samsung
+    var folderLook by mutableStateOf(2)        // 0 colored, 1 grey like Samsung, 2 clean glass
     var folderGrid by mutableStateOf(4)        // apps shown on a folder icon: 4 (2×2) or 9 (3×3)
 
     fun init(c: Context) {
@@ -127,7 +127,7 @@ object Look {
         autoAdd = j.optBoolean("autoAdd", false); folderCols = j.optInt("folderCols", 4).coerceIn(3, 5)
         badges = j.optInt("badges", 2).coerceIn(0, 2); singleMode = j.optBoolean("singleMode", false)
         fixedTop = j.optBoolean("fixedTop", true); clockStyle = j.optInt("clockStyle", 0).coerceIn(0, 2)
-        folderLook = j.optInt("folderLook", 0).coerceIn(0, 1); folderGrid = if (j.optInt("folderGrid", 4) == 9) 9 else 4
+        folderLook = j.optInt("folderLook", 2).coerceIn(0, 2); folderGrid = if (j.optInt("folderGrid", 4) == 9) 9 else 4
     }
 
     fun save() { p.edit().putString("all", toJson().toString()).apply() }

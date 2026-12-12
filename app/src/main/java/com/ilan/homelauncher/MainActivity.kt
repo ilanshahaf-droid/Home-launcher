@@ -36,6 +36,7 @@ object Ui {
     var drawerQuery by mutableStateOf("")
     var openFolder by mutableStateOf<String?>(null)  // folder key shown as a popup
     var homeMenu by mutableStateOf(false)            // the long-press menu of the home screen
+    var resizing by mutableIntStateOf(0)             // widget id whose resize handles are shown (0 = none)
 
     fun home() { screen = Screen.HOME; pick = null; menuFor = null; drawerQuery = "" }
 }
@@ -55,6 +56,7 @@ class MainActivity : ComponentActivity() {
                     Ui.menuFor != null -> Ui.menuFor = null
                     Ui.openFolder != null -> Ui.openFolder = null
                     Ui.homeMenu -> Ui.homeMenu = false
+                    Ui.resizing != 0 -> Ui.resizing = 0
                     Ui.screen != Screen.HOME -> Ui.home()
                     Ui.edit -> Ui.edit = false
                     // on the home screen Back does nothing, like every launcher
@@ -86,7 +88,7 @@ class MainActivity : ComponentActivity() {
         super.onNewIntent(intent)
         // Home pressed while the launcher is already showing: go back to the main screen
         if (intent.hasCategory(Intent.CATEGORY_HOME)) {
-            Ui.home(); Ui.edit = false; Ui.openFolder = null; Ui.homeMenu = false; Ui.homePressed++
+            Ui.home(); Ui.edit = false; Ui.openFolder = null; Ui.homeMenu = false; Ui.resizing = 0; Ui.homePressed++
         }
     }
 

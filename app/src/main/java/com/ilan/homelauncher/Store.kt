@@ -22,7 +22,8 @@ data class Rule(val day: Int, val from: Int, val to: Int, val label: String)
  * kind "" = a real Android widget (id from AppWidgetHost); otherwise a built-in one ("clock", "agenda", "battery", "note") with a negative id.
  * card = draw a card behind it.
  */
-data class WidgetRef(val id: Int, val h: Int, val kind: String = "", val card: Boolean = false, val prov: String = "")
+data class WidgetRef(val id: Int, val h: Int, val kind: String = "", val card: Boolean = false, val prov: String = "",
+                     val x: Float = 0f, val w: Float = 1f)   // x / w = left edge and width, as parts of the page width
 
 /** An app folder; it sits on a page as the key "folder:<id>" */
 data class Folder(val name: String, val apps: List<String>, val color: Int = 0)
@@ -70,7 +71,7 @@ object Store {
             pages.forEach { (m, l) ->
                 put(m.key, JSONArray(l.map { pg ->
                     JSONObject().put("apps", JSONArray(pg.apps))
-                        .put("widgets", JSONArray(pg.widgets.map { JSONObject().put("id", it.id).put("h", it.h).put("kind", it.kind).put("card", it.card).put("prov", it.prov) }))
+                        .put("widgets", JSONArray(pg.widgets.map { JSONObject().put("id", it.id).put("h", it.h).put("kind", it.kind).put("card", it.card).put("prov", it.prov).put("x", it.x.toDouble()).put("w", it.w.toDouble()) }))
                 }))
             }
         })
@@ -93,7 +94,8 @@ object Store {
 
     fun load(j: JSONObject, keepWidgets: Boolean = false) {
         fun widgetsOf(a: JSONArray?) = if (a == null) emptyList() else (0 until a.length()).mapNotNull { i ->
-            a.optJSONObject(i)?.let { WidgetRef(it.optInt("id"), it.optInt("h", 160), it.optString("kind", ""), it.optBoolean("card", false), it.optString("prov", "")) }
+            a.optJSONObject(i)?.let { WidgetRef(it.optInt("id"), it.optInt("h", 160), it.optString("kind", ""), it.optBoolean("card", false), it.optString("prov", ""),
+                it.optDouble("x", 0.0).toFloat().coerceIn(0f, 0.8f), it.optDouble("w", 1.0).toFloat().coerceIn(0.2f, 1f)) }
         }
         val old = pages
         val loaded = Mode.entries.associateWith { m ->
@@ -180,6 +182,11 @@ object Store {
     fun moveWidget(m: Mode, i: Int, id: Int, by: Int) = editPage(m, i) { pg ->
         val l = pg.widgets.toMutableList(); val a = l.indexOfFirst { it.id == id }; val b = a + by
         if (a < 0 || b !in l.indices) pg else { val w = l.removeAt(a); l.add(b, w); pg.copy(widgets = l) }
+    }
+    /** Size and place of a widget (from the resize handles) */
+    fun setWidgetGeom(m: Mode, i: Int, id: Int, h: Int, x: Float, w: Float) = editPage(m, i) {
+        it.copy(widgets = it.widgets.map { r -> if (r.id == id) r.copy(h = h.coerceIn(48, 700), x = x.coerceIn(0f, 0.8f),
+            w = w.coerceIn(0.2f, 1f - x.coerceIn(0f, 0.8f))) else r })
     }
     fun toggleWidgetCard(m: Mode, i: Int, id: Int) = editPage(m, i) {
         it.copy(widgets = it.widgets.map { w -> if (w.id == id) w.copy(card = !w.card) else w })
