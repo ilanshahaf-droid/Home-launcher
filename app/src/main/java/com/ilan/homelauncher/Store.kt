@@ -225,7 +225,15 @@ object Store {
         folders = folders - folderId(fkey); save()
     }
 
-    fun widgetInUse(id: Int) = pages.values.any { l -> l.any { pg -> pg.widgets.any { it.id == id } } }
+    /** Replaces a key everywhere (pages of both modes, dock, folders) */
+    fun replaceKey(old: String, new: String) {
+        pages = pages.mapValues { (_, l) -> l.map { pg -> pg.copy(apps = pg.apps.map { if (it == old) new else it }) } }
+        dock = dock.map { if (it == old) new else it }
+        folders = folders.mapValues { (_, f) -> f.copy(apps = f.apps.map { if (it == old) new else it }) }
+        save()
+    }
+
+    fun widgetInUse(id: Int) = pages.values.any { l -> l.any { pg -> pg.widgets.any { it.id == id } || pg.apps.any { it.startsWith("w1:$id|") } } }
     fun setShowCal(m: Mode, b: Boolean) { showCal = showCal + (m to b); save() }
     fun updateRules(l: List<Rule>) { rules = l; save() }
 

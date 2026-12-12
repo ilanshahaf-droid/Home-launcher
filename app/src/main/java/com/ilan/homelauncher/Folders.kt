@@ -13,6 +13,8 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
@@ -63,6 +65,8 @@ fun FolderDialog() {
                 }
             }
             if (f.apps.isEmpty()) Text("התיקייה ריקה", color = Soft, fontSize = 14.sp)
+            // long folders scroll inside the popup
+            Column(Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState())) {
             f.apps.filter { Apps.tile(it) != null }.chunked(Look.folderCols).forEach { row ->
                 Row(Modifier.fillMaxWidth()) {
                     row.forEach { k ->
@@ -75,6 +79,7 @@ fun FolderDialog() {
                     }
                     repeat(Look.folderCols - row.size) { Spacer(Modifier.weight(1f)) }
                 }
+            }
             }
             val s = sel
             if (s != null) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {

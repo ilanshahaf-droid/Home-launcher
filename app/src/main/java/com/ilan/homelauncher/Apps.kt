@@ -29,7 +29,9 @@ data class AppEntry(val key: String, val pkg: String, val cls: String, val label
 data class WebApp(val path: String, val name: String, val color: Long, val icon: Int = 0) { val key get() = "web:$path" }
 
 /** What a tile on screen shows */
-data class Tile(val key: String, val label: String, val pkg: String?, val color: Color, val web: Boolean, val iconRes: Int = 0, val folder: Folder? = null)
+/** cell = a small widget sitting in the app grid ("w1:<id>|<label>"), pendingProv = one still to be added ("p1:<provider>|<label>") */
+data class Tile(val key: String, val label: String, val pkg: String?, val color: Color, val web: Boolean, val iconRes: Int = 0,
+                val folder: Folder? = null, val cell: Int = 0, val pendingProv: String = "")
 
 object Apps {
     const val GH = "https://ilanshahaf-droid.github.io/"
@@ -65,6 +67,7 @@ object Apps {
 
     fun load(c: Context, added: String? = null) {
         val app = c.applicationContext
+        appCtx = app; noShortcut.clear()
         Thread {
             val list = la(app).getActivityList(null, Process.myUserHandle())
             val col = Collator.getInstance(Locale("he"))
@@ -183,7 +186,30 @@ object Apps {
 
     val folderColors = listOf(0xFF64748B, 0xFF6366F1, 0xFF14B8A6, 0xFFF97316, 0xFFEC4899, 0xFF22C55E, 0xFFEAB308, 0xFF3B82F6)
 
+    // ---------- pinned shortcuts (Chrome "add to home screen" etc.): "sc:<package>/<id>" ----------
+    private val shortcuts = ConcurrentHashMap<String, android.content.pm.ShortcutInfo>()
+    private val noShortcut = java.util.Collections.newSetFromMap(ConcurrentHashMap<String, Boolean>())
+    var appCtx: Context? = null
+    fun shortcut(key: String): android.content.pm.ShortcutInfo? {
+        shortcuts[key]?.let { return it }
+        if (key in noShortcut) return null
+        val c = appCtx ?: return null
+        val pkg = key.removePrefix("sc:").substringBefore("/"); val id = key.substringAfter("/")
+        val info = runCatching {
+            la(c).getShortcuts(LauncherApps.ShortcutQuery().setPackage(pkg).setShortcutIds(listOf(id))
+                .setQueryFlags(LauncherApps.ShortcutQuery.FLAG_MATCH_PINNED or LauncherApps.ShortcutQuery.FLAG_MATCH_DYNAMIC or LauncherApps.ShortcutQuery.FLAG_MATCH_MANIFEST),
+                Process.myUserHandle())?.firstOrNull()
+        }.getOrNull()
+        if (info != null) shortcuts[key] = info else noShortcut += key
+        return info
+    }
+
     fun tile(key: String): Tile? = when {
+        key.startsWith("w1:") -> Tile(key, key.substringAfter("|", "ווידג'ט"), null, Color(0xFF334155), false,
+            cell = key.removePrefix("w1:").substringBefore("|").toIntOrNull() ?: 0)
+        key.startsWith("p1:") -> Tile(key, key.substringAfter("|", "ווידג'ט"), null, Color(0xFF334155), false,
+            pendingProv = key.removePrefix("p1:").substringBefore("|"))
+        key.startsWith("sc:") -> shortcut(key)?.let { Tile(key, (it.shortLabel ?: it.longLabel ?: "").toString(), it.`package`, Color(0xFF334155), false) }
         key.startsWith("folder:") -> Store.folder(key)?.let { Tile(key, it.name, null, Color(folderColors[it.color.coerceIn(0, folderColors.size - 1)]), false, folder = it) }
         key.startsWith("web:") -> webByKey[key]?.let { Tile(key, it.name, null, Color(it.color), true, it.icon) }
         else -> all.firstOrNull { it.key == key }?.let { Tile(key, it.label, it.pkg, Color(0xFF334155), false) }
@@ -192,6 +218,13 @@ object Apps {
     /** Blocking icon load (call from a background coroutine) */
     fun icon(c: Context, key: String): ImageBitmap? {
         icons[key]?.let { return it }
+        if (key.startsWith("sc:")) {
+            val sc = shortcut(key) ?: return null
+            return runCatching {
+                val px = (56 * c.resources.displayMetrics.density).toInt()
+                la(c).getShortcutIconDrawable(sc, c.resources.displayMetrics.densityDpi)?.toBitmap(px, px)?.asImageBitmap()
+            }.getOrNull()?.also { icons[key] = it }
+        }
         val info = infos[key] ?: return null
         return runCatching {
             val px = (56 * c.resources.displayMetrics.density).toInt()
@@ -201,6 +234,11 @@ object Apps {
 
     fun open(c: Context, key: String) {
         if (key.startsWith("folder:")) { Ui.openFolder = key; return }
+        if (key.startsWith("sc:")) {
+            val sc = shortcut(key) ?: run { toast(c, "הקיצור לא זמין"); return }
+            runCatching { la(c).startShortcut(sc.`package`, sc.id, null, null, Process.myUserHandle()) }.onFailure { toast(c, "לא ניתן לפתוח") }
+            return
+        }
         try {
             if (key.startsWith("web:")) {
                 val w = webByKey[key] ?: return

@@ -19,6 +19,8 @@ object Widgets {
     private var pendingMode = Mode.HOME
     private var pendingPage = 0
     private var pendingReplace: WidgetRef? = null
+    private var pendingCell: String? = null    // a "p1:" grid key that becomes "w1:<id>|<label>"
+    private var pendingCellNext: String? = null
 
     fun init(c: Context) {
         if (::host.isInitialized) return
@@ -40,9 +42,15 @@ object Widgets {
         return (info.minHeight / d).toInt().coerceIn(90, 420)
     }
 
+    /** Adds a small widget into a grid cell (replacing a "p1:" placeholder) */
+    fun addCell(a: Activity, info: AppWidgetProviderInfo, cellKey: String) {
+        pendingCellNext = cellKey; add(a, info, Store.mode(), 0)
+    }
+
     fun add(a: Activity, info: AppWidgetProviderInfo, mode: Mode, page: Int, replace: WidgetRef? = null) {
         val id = host.allocateAppWidgetId()
         pendingId = id; pendingMode = mode; pendingPage = page; pendingReplace = replace
+        pendingCell = pendingCellNext; pendingCellNext = null
         if (mgr.bindAppWidgetIdIfAllowed(id, info.provider)) configure(a, id, info)
         else runCatching {
             @Suppress("DEPRECATION")
@@ -60,6 +68,11 @@ object Widgets {
 
     private fun finish(c: Context, id: Int) {
         val info = mgr.getAppWidgetInfo(id) ?: run { host.deleteAppWidgetId(id); return }
+        val cellKey = pendingCell
+        if (cellKey != null) {
+            Store.replaceKey(cellKey, "w1:$id|" + cellKey.substringAfter("|", "ווידג'ט"))
+            pendingCell = null; pendingId = -1; return
+        }
         val r = pendingReplace
         if (r != null) Store.replaceWidget(pendingMode, pendingPage, r.id, WidgetRef(id, r.h, card = r.card))
         else Store.addWidget(pendingMode, pendingPage, WidgetRef(id, defaultHeight(c, info)))

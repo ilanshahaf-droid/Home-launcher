@@ -141,8 +141,18 @@ fun AppIcon(key: String, size: Dp = 54.dp, label: Boolean = true, from: PickTarg
     val t = Apps.tile(key) ?: return
     val hasUpdate = t.pkg != null && Updates.available.containsKey(t.pkg)
     // long-press / drag is handled by the global drag layer (Drag.kt); here only the tap
-    val click = if (!interactive) Modifier else Modifier.combinedClickable(
-        onClick = { if (onClick != null) onClick() else Apps.open(c, key) })
+    val click = if (!interactive || t.cell != 0) Modifier else Modifier.combinedClickable(
+        onClick = {
+            when {
+                onClick != null -> onClick()
+                t.pendingProv.isNotEmpty() -> {
+                    val info = Widgets.findProvider(t.pendingProv)
+                    val a = c as? MainActivity
+                    if (info != null && a != null) Widgets.addCell(a, info, key) else Apps.toast(c, "הווידג'ט לא נמצא בטלפון")
+                }
+                else -> Apps.open(c, key)
+            }
+        })
     Column(modifier
         .clip(RoundedCornerShape(14.dp))
         .then(click)
@@ -151,6 +161,11 @@ fun AppIcon(key: String, size: Dp = 54.dp, label: Boolean = true, from: PickTarg
         Box {
             val webShape = if (Look.shape == 0) RoundedCornerShape(size * 0.28f) else Look.iconShape(size)
             when {
+                t.cell != 0 -> CellWidget(t.cell, size)
+                t.pendingProv.isNotEmpty() -> Box(Modifier.size(size).clip(RoundedCornerShape(size * 0.3f))
+                    .background(Look.accentColor.copy(alpha = 0.35f)), contentAlignment = Alignment.Center) {
+                    Text("＋", color = Color.White, fontSize = (size.value * 0.45f).sp)
+                }
                 t.folder != null -> {
                     // 2×2 or 3×3 preview of the apps inside; colored, or grey glass like Samsung
                     val n = if (Look.folderGrid == 9) 3 else 2
@@ -198,6 +213,16 @@ fun AppIcon(key: String, size: Dp = 54.dp, label: Boolean = true, from: PickTarg
                 textAlign = TextAlign.Center, style = LocalTextStyle.current.copy(shadow = textShadow), modifier = Modifier.width(size + 18.dp))
         }
     }
+}
+
+/** A small (1×1) widget shown in a grid cell instead of an icon, e.g. the contacts "מועדפים" widget */
+@Composable
+fun CellWidget(id: Int, size: Dp) {
+    val info = androidx.compose.runtime.remember(id) { Widgets.mgr.getAppWidgetInfo(id) }
+    if (info == null) { Box(Modifier.size(size).clip(RoundedCornerShape(size * 0.3f)).background(Color(0x33FFFFFF))); return }
+    androidx.compose.ui.viewinterop.AndroidView(modifier = Modifier.size(size + 12.dp), factory = { ctx ->
+        Widgets.host.createView(ctx, id, info).apply { setAppWidget(id, info); setPadding(0, 0, 0, 0) }
+    }, update = { v -> runCatching { v.updateAppWidgetOptions(Widgets.sizeOptions(size.value.toInt() + 12, size.value.toInt() + 12)) } })
 }
 
 /** Small icon used inside a folder tile */
