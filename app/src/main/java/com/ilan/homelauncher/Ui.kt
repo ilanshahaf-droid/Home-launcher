@@ -18,6 +18,8 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.absoluteOffset
 import androidx.core.graphics.drawable.toBitmap
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.ui.graphics.asImageBitmap
@@ -268,68 +270,115 @@ fun AppMenu() {
     val key = ctx.key
     val t = Apps.tile(key) ?: run { Ui.menuFor = null; return }
     val close = { Ui.menuFor = null }
-    val items = mutableListOf<Pair<String, () -> Unit>>()
-    fun item(label: String, act: () -> Unit) { items += label to act }
     val pkg = t.pkg
-    if (pkg != null && Updates.available.containsKey(pkg)) item("⬇  עדכון זמין – להורדה") { Updates.download(c, pkg) }
     val from = ctx.from
+    val isFolder = key.startsWith("folder:")
+    var sub by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(0) }   // 0 main, 1 folders, 2 more
+    val sc = androidx.compose.runtime.remember(pkg) { if (pkg != null && !isFolder) Shortcuts.of(c, pkg) else emptyList() }
+    val nf = if (isFolder) null else Notifs.of(key)
+
+    // the small icon buttons at the bottom (like Samsung)
+    data class Act(val icon: String, val label: String, val run: () -> Unit, val keepOpen: Boolean = false)
+    val acts = mutableListOf<Act>()
+    if (pkg != null && Updates.available.containsKey(pkg)) acts += Act("⬇", "עדכון", { Updates.download(c, pkg) })
+    if (isFolder) acts += Act("✎", "עריכה", { Ui.openFolder = key })
+    else if (from is PickTarget.Fav) acts += Act("📁", "תיקייה", { sub = 1 }, true)
+    when {
+        from is PickTarget.Fav -> acts += Act("✕", "הסרה", { Store.removeFav(from.m, from.page, key) })
+        from is PickTarget.Dock -> acts += Act("✕", "הסרה", { Store.updateDock(Store.dock - key) })
+    }
+    if (pkg != null) acts += Act("ⓘ", "פרטים", { Apps.info(c, pkg) })
+    acts += Act("⋯", "עוד", { sub = 2 }, true)
+
+    // everything else, behind "עוד"
+    val more = mutableListOf<Pair<String, () -> Unit>>()
     if (from is PickTarget.Fav) {
         val count = Store.pagesOf(from.m).size
-        item("→  הזזה ימינה") { Store.moveFav(from.m, from.page, key, -1) }
-        item("←  הזזה שמאלה") { Store.moveFav(from.m, from.page, key, 1) }
-        if (from.page > 0) item("⇥  העברה לדף הקודם") { Store.moveToPage(from.m, from.page, from.page - 1, key) }
-        if (from.page < count - 1) item("⇤  העברה לדף הבא") { Store.moveToPage(from.m, from.page, from.page + 1, key) }
-        item("✕  הסרה מהמסך") { Store.removeFav(from.m, from.page, key) }
-        if (!key.startsWith("folder:")) {
-            item("📁  תיקייה חדשה עם האפליקציה הזו") { Ui.openFolder = Store.makeFolderAt(from.m, from.page, key) }
-            Store.allApps(from.m).filter { it.startsWith("folder:") }.forEach { fk ->
-                item("📁  העברה לתיקייה \"${Store.folder(fk)?.name ?: ""}\"") { Store.removeFav(from.m, from.page, key); Store.addToFolder(fk, key) }
+        if (from.page > 0) more += "לדף הקודם" to { Store.moveToPage(from.m, from.page, from.page - 1, key) }
+        if (from.page < count - 1) more += "לדף הבא" to { Store.moveToPage(from.m, from.page, from.page + 1, key) }
+    }
+    if (isFolder) more += "פירוק התיקייה" to { Store.ungroup(Store.mode(), key) }
+    if (!Look.singleMode) for (m in Mode.entries) if (key !in Store.allApps(m)) more += "הוספה למסך ה${m.title}" to { Store.addFav(m, 0, key) }
+    if (from !is PickTarget.Dock && key !in Store.dock && Store.dock.size < 5) more += "הוספה לסרגל התחתון" to { Store.updateDock(Store.dock + key) }
+    if (pkg != null) {
+        if (from == null) more += "הסתרה מהרשימה" to { Store.hide(pkg) }
+        more += "הסרת התקנה" to { Apps.uninstall(c, pkg) }
+    }
+
+    val r = Drag.icons.values.firstOrNull { it.key == key }?.rect
+    val dens = androidx.compose.ui.platform.LocalDensity.current
+    Box(Modifier.fillMaxSize().background(Color(0x33000000)).clickable(interactionSource = androidx.compose.runtime.remember {
+        androidx.compose.foundation.interaction.MutableInteractionSource() }, indication = null) { close() }) {
+        androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxSize()) {
+            val screenH = maxHeight; val screenW = maxWidth
+            val w = 250.dp
+            val iconTop = with(dens) { (r?.top ?: 300f).toDp() }
+            val iconBottom = with(dens) { (r?.bottom ?: 360f).toDp() }
+            val cx = with(dens) { ((r?.center?.x) ?: 400f).toDp() }
+            val x = (cx - w / 2).coerceIn(10.dp, screenW - w - 10.dp)
+            val below = iconTop < screenH * 0.45f
+            Column(Modifier
+                .then(if (below) Modifier.padding(top = iconBottom + 4.dp) else Modifier.align(Alignment.BottomStart).padding(bottom = screenH - iconTop + 4.dp))
+                .absoluteOffset(x = x)
+                .width(w).heightIn(max = screenH * 0.6f)
+                .shadow(12.dp, RoundedCornerShape(20.dp)).clip(RoundedCornerShape(20.dp))
+                .background(Color(0xF2202634))
+                .clickable(interactionSource = androidx.compose.runtime.remember { androidx.compose.foundation.interaction.MutableInteractionSource() }, indication = null) {}
+                .padding(vertical = 6.dp)) {
+                Column(Modifier.weight(1f, fill = false).verticalScroll(androidx.compose.foundation.rememberScrollState())) {
+                    when (sub) {
+                        1 -> {
+                            MenuRow("‹", "חזרה", dim = true) { sub = 0 }
+                            if (from is PickTarget.Fav) {
+                                MenuRow("＋", "תיקייה חדשה") { close(); Ui.openFolder = Store.makeFolderAt(from.m, from.page, key) }
+                                Store.allApps(from.m).filter { it.startsWith("folder:") }.forEach { fk ->
+                                    MenuRow("📁", Store.folder(fk)?.name ?: "") { close(); Store.removeFav(from.m, from.page, key); Store.addToFolder(fk, key) }
+                                }
+                            }
+                        }
+                        2 -> {
+                            MenuRow("‹", "חזרה", dim = true) { sub = 0 }
+                            more.forEach { (l, act) -> MenuRow("", l) { close(); act() } }
+                        }
+                        else -> {
+                            if (nf != null) Box(Modifier.padding(horizontal = 8.dp, vertical = 2.dp)) { NotifCard(nf) { close(); Notifs.open(nf, c) } }
+                            sc.forEach { s ->
+                                val ic = androidx.compose.runtime.remember(s.id) { Shortcuts.icon(c, s)?.let { d -> runCatching { d.toBitmap(56, 56).asImageBitmap() }.getOrNull() } }
+                                androidx.compose.foundation.layout.Row(Modifier.fillMaxWidth().clickable { close(); Shortcuts.start(c, s) }
+                                    .padding(horizontal = 14.dp, vertical = 9.dp), verticalAlignment = Alignment.CenterVertically) {
+                                    if (ic != null) Image(ic, null, Modifier.size(22.dp)) else Spacer(Modifier.size(22.dp))
+                                    Spacer(Modifier.width(12.dp))
+                                    Text((s.shortLabel ?: s.longLabel ?: "").toString(), color = Color.White, fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                }
+                            }
+                        }
+                    }
+                }
+                if (sub == 0) {
+                    if (sc.isNotEmpty() || nf != null) Box(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp).height(1.dp).background(Color(0x26FFFFFF)))
+                    androidx.compose.foundation.layout.Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp), horizontalArrangement = Arrangement.SpaceEvenly) {
+                        acts.forEach { a ->
+                            Column(Modifier.weight(1f).clip(RoundedCornerShape(12.dp))
+                                .clickable { if (!a.keepOpen) close(); a.run() }.padding(vertical = 6.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally) {
+                                Text(a.icon, color = Color.White, fontSize = 18.sp)
+                                Text(a.label, color = Soft, fontSize = 11.sp, maxLines = 1)
+                            }
+                        }
+                    }
+                }
             }
         }
     }
-    if (key.startsWith("folder:")) {
-        item("✎  שינוי שם, צבע ותוכן") { Ui.openFolder = key }
-        item("⇱  פירוק התיקייה") { Store.ungroup(Store.mode(), key) }
+}
+
+@Composable
+private fun MenuRow(icon: String, label: String, dim: Boolean = false, onClick: () -> Unit) {
+    androidx.compose.foundation.layout.Row(Modifier.fillMaxWidth().clickable { onClick() }.padding(horizontal = 14.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically) {
+        if (icon.isNotEmpty()) { Text(icon, color = if (dim) Soft else Color.White, fontSize = 15.sp, modifier = Modifier.width(24.dp)); Spacer(Modifier.width(8.dp)) }
+        Text(label, color = if (dim) Soft else Color.White, fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
-    for (m in Mode.entries) if (key !in Store.allApps(m))
-        item("＋  הוספה למסך ה${m.title}") { Store.addFav(m, 0, key) }
-    if (from is PickTarget.Dock) item("✕  הסרה מהסרגל התחתון") { Store.updateDock(Store.dock - key) }
-    else if (key !in Store.dock && Store.dock.size < 5) item("＋  הוספה לסרגל התחתון") { Store.updateDock(Store.dock + key) }
-    if (pkg != null) {
-        item("ⓘ  פרטי האפליקציה") { Apps.info(c, pkg) }
-        if (from == null) item("◌  הסתרה מרשימת האפליקציות") { Store.hide(pkg) }
-        item("🗑  הסרת התקנה") { Apps.uninstall(c, pkg) }
-    }
-    AlertDialog(onDismissRequest = close, confirmButton = { TextButton(onClick = close) { Text("סגירה") } },
-        title = { Text(t.label) }, containerColor = Color(0xFF172033),
-        text = {
-            val sc = androidx.compose.runtime.remember(pkg) { if (pkg != null && !key.startsWith("folder:")) Shortcuts.of(c, pkg) else emptyList() }
-            val nf = Notifs.of(key)
-            Column(Modifier.verticalScroll(androidx.compose.foundation.rememberScrollState()), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                // like Samsung: the latest notification, then the app's own shortcuts, then the actions
-                if (nf != null && !key.startsWith("folder:")) {
-                    NotifCard(nf) { close(); Notifs.open(nf, c) }
-                    Spacer(Modifier.height(6.dp))
-                }
-                sc.forEach { s ->
-                    androidx.compose.foundation.layout.Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
-                        .clickable { close(); Shortcuts.start(c, s) }.padding(horizontal = 8.dp, vertical = 9.dp),
-                        verticalAlignment = Alignment.CenterVertically) {
-                        val ic = androidx.compose.runtime.remember(s.id) { Shortcuts.icon(c, s)?.let { d ->
-                            runCatching { d.toBitmap(64, 64).asImageBitmap() }.getOrNull() } }
-                        if (ic != null) Image(ic, null, Modifier.size(26.dp)) else Spacer(Modifier.size(26.dp))
-                        Spacer(Modifier.width(12.dp))
-                        Text((s.shortLabel ?: s.longLabel ?: "").toString(), color = Color.White, fontSize = 16.sp, maxLines = 1)
-                    }
-                }
-                if (sc.isNotEmpty()) Box(Modifier.fillMaxWidth().padding(vertical = 4.dp).height(1.dp).background(Color(0x33FFFFFF)))
-                items.forEach { (label, act) ->
-                    TextButton(onClick = { act(); close() }, modifier = Modifier.fillMaxWidth()) {
-                        Text(label, Modifier.fillMaxWidth(), color = Color.White, fontSize = 16.sp)
-                    }
-                }
-            }
-        })
 }
 
 @Composable
