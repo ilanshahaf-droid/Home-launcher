@@ -242,24 +242,35 @@ private fun PageContent(act: MainActivity, mode: Mode, i: Int) {
         val iconFit = (estimate - fix).coerceAtLeast(34f)
         val dens = LocalDensity.current.density
         // free space under the icons is spread evenly between the rows (like Samsung), up to 48dp a row
-        var extra by remember(sig) { mutableIntStateOf(FitCache.extra[sig] ?: 0) }
+        val fm = Look.fillMode
+        var extra by remember(sig, fm) { mutableIntStateOf(FitCache.extra["$sig/$fm"] ?: 0) }   // px; its meaning depends on the mode
+        val cellW = (maxWidth.value - 32f - 28f) / Store.cols
         Column(Modifier.fillMaxSize().nestedScroll(DrawerMotion.homeConnection).nestedScroll(conn).verticalScroll(scroll)
             .then(if (Ui.resizing != 0) Modifier.pointerInput(Unit) { detectTapGestures { Ui.resizing = 0 } } else Modifier)
             .padding(horizontal = 16.dp)) {
             Column(Modifier.onSizeChanged { sz ->
-                // shrink while too tall, grow back while there is spare room (never above the chosen size)
-                val over = (sz.height - viewH) / dens
-                if (!Look.autoFit) { if (fix != 0f) fix = 0f; return@onSizeChanged }
-                // only ever shrinks (from the chosen size), so it settles in a step or two and never pumps up and down
-                if (over > 1f && iconFit > 34f) { fix += (over / n + 0.5f); FitCache.map[sig] = fix }
-                if (Look.spreadRows && keys.isNotEmpty() && !Drag.active) {
-                    val baseH = sz.height - extra * n
-                    val want = ((viewH - baseH - 4 * dens) / n).toInt().coerceIn(0, (48 * dens).toInt())
-                    if (kotlin.math.abs(want - extra) > 2) { extra = want; FitCache.extra[sig] = want }
-                } else if (extra != 0) extra = 0
+                // what the page would measure without the fill
+                val used = when (fm) { 1 -> extra * n; 2 -> extra * n; 3 -> extra; else -> 0 }
+                val baseH = sz.height - used
+                if (Look.autoFit && extra == 0) {
+                    // only ever shrinks (from the chosen size), so it settles in a step or two and never pumps up and down
+                    val over = (baseH - viewH) / dens
+                    if (over > 1f && iconFit > 34f) { fix += (over / n + 0.5f); FitCache.map[sig] = fix }
+                } else if (!Look.autoFit && fix != 0f) fix = 0f
+                if (fm != 0 && keys.isNotEmpty() && !Drag.active) {
+                    val spare = (viewH - baseH - 4 * dens).coerceAtLeast(0f)
+                    val want = when (fm) {
+                        1 -> (spare / n).toInt().coerceAtMost((60 * dens).toInt())
+                        2 -> (spare / n).toInt().coerceAtMost(((cellW - iconFit - 6f).coerceAtLeast(0f) * dens).toInt())
+                        else -> spare.toInt()
+                    }
+                    if (kotlin.math.abs(want - extra) > 2) { extra = want; FitCache.extra["$sig/$fm"] = want }
+                } else if (extra != 0 && !Drag.active) extra = 0
             }) {
                 rows.forEach { row -> WidgetRow(row, mode, i) }
-                FavGrid(mode, i, Drag.appsFor(mode, i) ?: page.apps, iconFit.dp, if (Look.spreadRows) extra else 0)
+                if (fm == 3 && extra > 0) Spacer(Modifier.height((extra / dens).dp))
+                val grow = if (fm == 2) extra / dens else 0f
+                FavGrid(mode, i, Drag.appsFor(mode, i) ?: page.apps, (iconFit + grow).dp, if (fm == 1) extra else 0)
             }
         }
     }

@@ -289,6 +289,7 @@ fun AppMenu() {
         from is PickTarget.Dock -> acts += Act("✕", "הסרה", { Store.updateDock(Store.dock - key) })
     }
     if (pkg != null) acts += Act("ⓘ", "פרטים", { Apps.info(c, pkg) })
+    if (pkg != null && !isFolder && Apps.canUninstall(c, pkg)) acts += Act("🗑", "הסרת התקנה", { Apps.uninstall(c, pkg) })
     acts += Act("⋯", "עוד", { sub = 2 }, true)
 
     // everything else, behind "עוד"
@@ -303,7 +304,6 @@ fun AppMenu() {
     if (from !is PickTarget.Dock && key !in Store.dock && Store.dock.size < 5) more += "הוספה לסרגל התחתון" to { Store.updateDock(Store.dock + key) }
     if (pkg != null) {
         if (from == null) more += "הסתרה מהרשימה" to { Store.hide(pkg) }
-        more += "הסרת התקנה" to { Apps.uninstall(c, pkg) }
     }
 
     val r = Drag.icons.values.firstOrNull { it.key == key }?.rect
@@ -365,7 +365,7 @@ fun AppMenu() {
                                 .clickable { if (!a.keepOpen) close(); a.run() }.padding(vertical = 6.dp),
                                 horizontalAlignment = Alignment.CenterHorizontally) {
                                 Text(a.icon, color = Color.White, fontSize = 18.sp)
-                                Text(a.label, color = Soft, fontSize = 11.sp, maxLines = 1)
+                                Text(a.label, color = Soft, fontSize = 10.sp, maxLines = 1, softWrap = false)
                             }
                         }
                     }

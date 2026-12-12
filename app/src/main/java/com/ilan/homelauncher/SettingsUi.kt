@@ -149,6 +149,15 @@ fun SettingsScreen() {
             SectionTitle("תצוגה")
             Box2 {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("שטח פנוי בדף (מעל הסרגל התחתון)", color = Color.White, fontSize = 15.sp)
+                    listOf("ללא – הסמלים צמודים למעלה", "ריווח בין השורות", "הגדלת הסמלים", "הסמלים למטה, ליד הסרגל").chunked(2).forEachIndexed { r, pair ->
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            pair.forEachIndexed { j, l ->
+                                val v = r * 2 + j
+                                Pill(l, Modifier.weight(1f), bg = if (Look.fillMode == v) Accent else Color(0x33FFFFFF)) { Look.fillMode = v; Look.save() }
+                            }
+                        }
+                    }
                     Text("אפליקציות בשורה", color = Color.White, fontSize = 15.sp)
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         for (n in 3..5) Pill("$n", Modifier.weight(1f), bg = if (Store.cols == n) Accent else Color(0x33FFFFFF)) {

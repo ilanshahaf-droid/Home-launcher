@@ -76,7 +76,8 @@ fun DesignScreen() {
             val dk = if (Look.dockIconSize > 0) Look.dockIconSize else Look.iconSize
             SliderRow("גודל סמלים בסרגל התחתון", "$dk", dk.toFloat(), 36f..80f) { ch { Look.dockIconSize = it.toInt() } }
             Toggle("הקטנה אוטומטית רק כשדף לא נכנס במסך", Look.autoFit) { ch { Look.autoFit = it } }
-            Toggle("פריסת השורות על כל גובה הדף", Look.spreadRows) { ch { Look.spreadRows = it } }
+            Text("שטח פנוי בדף", color = Soft, fontSize = 13.sp)
+            Chips(listOf("ללא", "ריווח בין השורות", "הגדלת הסמלים", "סמלים למטה"), Look.fillMode) { ch { Look.fillMode = it } }
             Text("צורה", color = Color.White, fontSize = 14.sp)
             Chips(Look.shapes, Look.shape) { ch { Look.shape = it } }
             Text("אפליקציות בשורה", color = Color.White, fontSize = 14.sp, modifier = Modifier.padding(top = 6.dp))

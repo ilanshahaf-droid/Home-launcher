@@ -149,7 +149,7 @@ object Drag {
         if (!moved && (finger - start).getDistance() > slop) moved = true
         if (!active) { if (moved) activate() else return }
         val k = key ?: return
-        overRemove = source != Slot.W && removeRect.contains(finger)
+        overRemove = false   // removing is done from the menu, not by dragging
         edge = 0
         if (overRemove) { mergeKey = null; clearPending(); return }
         when {
@@ -341,6 +341,19 @@ suspend fun PointerInputScope.dragGestures() {
             MenuState.ctx = MenuCtx(onIcon.key, from); Ui.menuFor = onIcon.key
             return@awaitEachGesture
         }
+        if (onIcon.slot != Slot.W) {
+            val from = when (val sl = onIcon.slot) { is Slot.P -> PickTarget.Fav(sl.mode, sl.page); Slot.D -> PickTarget.Dock; else -> null }
+            MenuState.ctx = MenuCtx(onIcon.key, from); Ui.menuFor = onIcon.key
+            // still holding: moving the finger turns it into a drag (like Samsung)
+            var startDrag = false
+            while (true) {
+                val ch = awaitPointerEvent(PointerEventPass.Initial).changes.firstOrNull { it.id == down.id } ?: break
+                if (!ch.pressed) { ch.consume(); break }
+                if ((ch.position - down.position).getDistance() > slop * 2.5f) { startDrag = true; break }
+            }
+            if (!startDrag) return@awaitEachGesture
+            Ui.menuFor = null
+        }
         Drag.begin(onIcon, down.position)
         try {
             while (true) {
@@ -406,13 +419,12 @@ fun IconGrid(keys: List<String>, cols: Int, slot: Slot, iconSize: Dp, label: Boo
 fun DragOverlay() {
     val k = Drag.key ?: return
     if (!Drag.active) return
-    if (Drag.source != Slot.W) {
+    if (Drag.mergeKey != null) {
         val bg by animateFloatAsState(if (Drag.overRemove) 1f else 0.55f, label = "rm")
         Box(Modifier.fillMaxWidth().statusBarsPadding().padding(horizontal = 40.dp, vertical = 6.dp).height(52.dp)
-            .onGloballyPositioned { Drag.removeRect = it.boundsInRoot() }
-            .clip(RoundedCornerShape(26.dp)).background(Color(0xFFDC2626).copy(alpha = bg)),
+            .clip(RoundedCornerShape(26.dp)).background(Look.accentColor.copy(alpha = bg)),
             contentAlignment = Alignment.Center) {
-            Text(if (Drag.overRemove) "שחרר להסרה מהמסך" else if (Drag.mergeKey != null) "שחרר ליצירת תיקייה 📁" else "✕  גרור לכאן להסרה מהמסך",
+            Text("שחרר ליצירת תיקייה 📁",
                 color = Color.White, fontSize = 15.sp)
         }
     }

@@ -60,7 +60,7 @@ object Look {
     var textScale by mutableStateOf(1f)
     var iconSize by mutableStateOf(54)
     var clockContext by mutableStateOf(false)
-    var spreadRows by mutableStateOf(true)      // spread the icon rows over the free page height
+    var fillMode by mutableStateOf(1)          // free page height: 0 nothing, 1 spread rows, 2 bigger icons, 3 icons down by the dock
     var gDoubleLock by mutableStateOf(true)      // double tap on an empty spot = screen off
     var gTwoUp by mutableStateOf(true)           // two fingers up = search
     var gTwoDown by mutableStateOf(false)        // two fingers down = notifications
@@ -110,7 +110,7 @@ object Look {
     }
 
     fun toJson(): JSONObject = JSONObject()
-        .put("font", font).put("textScale", textScale.toDouble()).put("iconSize", iconSize).put("dockIconSize", dockIconSize).put("clockContext", clockContext).put("spreadRows", spreadRows)
+        .put("font", font).put("textScale", textScale.toDouble()).put("iconSize", iconSize).put("dockIconSize", dockIconSize).put("clockContext", clockContext).put("fillMode", fillMode)
         .put("gDoubleLock", gDoubleLock).put("gTwoUp", gTwoUp).put("gTwoDown", gTwoDown).put("gPinch", gPinch)
         .put("notifPreview", notifPreview).put("suggest", suggest).put("cloudAuto", cloudAuto).put("shape", shape).put("labels", labels)
         .put("bgMode", bgMode).put("bgDim", bgDim.toDouble()).put("bgSolid", bgSolid).put("bgGradient", bgGradient)
@@ -126,7 +126,7 @@ object Look {
         font = j.optInt("font", 0).coerceIn(0, fonts.size - 1)
         textScale = j.optDouble("textScale", 1.0).toFloat().coerceIn(0.8f, 1.4f)
         iconSize = j.optInt("iconSize", 54).coerceIn(40, 80)
-        clockContext = j.optBoolean("clockContext", false); spreadRows = j.optBoolean("spreadRows", true)
+        clockContext = j.optBoolean("clockContext", false); fillMode = j.optInt("fillMode", if (j.optBoolean("spreadRows", true)) 1 else 0).coerceIn(0, 3)
         gDoubleLock = j.optBoolean("gDoubleLock", true); gTwoUp = j.optBoolean("gTwoUp", true)
         gTwoDown = j.optBoolean("gTwoDown", false); gPinch = j.optBoolean("gPinch", true)
         notifPreview = j.optBoolean("notifPreview", true); suggest = j.optBoolean("suggest", true); cloudAuto = j.optBoolean("cloudAuto", true)

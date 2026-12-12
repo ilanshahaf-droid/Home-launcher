@@ -268,6 +268,12 @@ object Apps {
         c.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$pkg")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
     }
 
+    /** Only apps the user installed (system apps can't be removed) */
+    fun canUninstall(c: Context, pkg: String): Boolean = runCatching {
+        val f = c.packageManager.getApplicationInfo(pkg, 0).flags
+        (f and android.content.pm.ApplicationInfo.FLAG_SYSTEM) == 0 || (f and android.content.pm.ApplicationInfo.FLAG_UPDATED_SYSTEM_APP) != 0
+    }.getOrDefault(false)
+
     fun uninstall(c: Context, pkg: String) = runCatching {
         @Suppress("DEPRECATION")
         c.startActivity(Intent(Intent.ACTION_UNINSTALL_PACKAGE, Uri.parse("package:$pkg")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
