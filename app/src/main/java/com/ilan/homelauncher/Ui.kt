@@ -319,7 +319,9 @@ fun AppMenu() {
             val x = (cx - w / 2).coerceIn(10.dp, screenW - w - 10.dp)
             val below = iconTop < screenH * 0.45f
             Column(Modifier
-                .then(if (below) Modifier.padding(top = iconBottom + 4.dp) else Modifier.align(Alignment.BottomStart).padding(bottom = screenH - iconTop + 4.dp))
+                // placed in screen coordinates (left/top), not mirrored by RTL
+                .align(if (below) androidx.compose.ui.AbsoluteAlignment.TopLeft else androidx.compose.ui.AbsoluteAlignment.BottomLeft)
+                .then(if (below) Modifier.padding(top = iconBottom + 4.dp) else Modifier.padding(bottom = screenH - iconTop + 4.dp))
                 .absoluteOffset(x = x)
                 .width(w).heightIn(max = screenH * 0.6f)
                 .shadow(12.dp, RoundedCornerShape(20.dp)).clip(RoundedCornerShape(20.dp))
