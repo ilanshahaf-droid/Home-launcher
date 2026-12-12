@@ -72,7 +72,9 @@ fun DesignScreen() {
             SliderRow("גודל טקסט", "${(Look.textScale * 100).toInt()}%", Look.textScale, 0.8f..1.4f) { ch { Look.textScale = it } }
 
             SectionTitle("סמלים")
-            SliderRow("גודל סמלים", "${Look.iconSize}", Look.iconSize.toFloat(), 40f..72f) { ch { Look.iconSize = it.toInt() } }
+            SliderRow("גודל סמלים בדף", "${Look.iconSize}", Look.iconSize.toFloat(), 40f..80f) { ch { Look.iconSize = it.toInt() } }
+            val dk = if (Look.dockIconSize > 0) Look.dockIconSize else Look.iconSize
+            SliderRow("גודל סמלים בסרגל התחתון", "$dk", dk.toFloat(), 36f..80f) { ch { Look.dockIconSize = it.toInt() } }
             Toggle("הקטנה אוטומטית רק כשדף לא נכנס במסך", Look.autoFit) { ch { Look.autoFit = it } }
             Text("צורה", color = Color.White, fontSize = 14.sp)
             Chips(Look.shapes, Look.shape) { ch { Look.shape = it } }

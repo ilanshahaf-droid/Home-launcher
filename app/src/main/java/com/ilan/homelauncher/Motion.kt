@@ -26,6 +26,7 @@ object DrawerMotion {
     var pos by mutableFloatStateOf(1f)
     var heightPx = 2000f
     var dragging = false
+    private var lastDy = 0f
     var target = 1f
         private set
     private var job: Job? = null
@@ -35,6 +36,7 @@ object DrawerMotion {
 
     fun dragBy(dyPx: Float) {
         job?.cancel(); dragging = true
+        if (dyPx != 0f) lastDy = dyPx
         pos = (pos + dyPx / heightPx).coerceIn(0f, 1f)
     }
 
@@ -43,9 +45,11 @@ object DrawerMotion {
         if (!dragging) return
         dragging = false
         val t = when {
-            velocity < -600f -> 0f
-            velocity > 600f -> 1f
-            else -> if (pos < 0.6f) 0f else 1f
+            velocity < -350f -> 0f
+            velocity > 350f -> 1f
+            // a slow swipe goes the way the finger was last moving, once past a small distance
+            lastDy < 0f -> if (pos < 0.88f) 0f else 1f
+            else -> if (pos > 0.12f) 1f else 0f
         }
         animateTo(t, velocity / heightPx)
     }
@@ -60,7 +64,7 @@ object DrawerMotion {
         }
         val s = scope ?: run { pos = t; return }
         job = s.launch {
-            animate(pos, t, v, spring(dampingRatio = 0.92f, stiffness = Spring.StiffnessMediumLow)) { value, _ -> pos = value }
+            animate(pos, t, v, spring(dampingRatio = 1f, stiffness = 900f)) { value, _ -> pos = value }
         }
     }
 

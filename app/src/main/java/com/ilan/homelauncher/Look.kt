@@ -59,6 +59,7 @@ object Look {
     var font by mutableStateOf(0)
     var textScale by mutableStateOf(1f)
     var iconSize by mutableStateOf(54)
+    var dockIconSize by mutableStateOf(0)       // 0 = like the page icons
     var shape by mutableStateOf(0)
     var labels by mutableStateOf(true)
     var bgMode by mutableStateOf(0)          // 0 wallpaper, 1 solid, 2 gradient
@@ -100,7 +101,7 @@ object Look {
     }
 
     fun toJson(): JSONObject = JSONObject()
-        .put("font", font).put("textScale", textScale.toDouble()).put("iconSize", iconSize).put("shape", shape).put("labels", labels)
+        .put("font", font).put("textScale", textScale.toDouble()).put("iconSize", iconSize).put("dockIconSize", dockIconSize).put("shape", shape).put("labels", labels)
         .put("bgMode", bgMode).put("bgDim", bgDim.toDouble()).put("bgSolid", bgSolid).put("bgGradient", bgGradient)
         .put("cardStyle", cardStyle).put("cardAlpha", cardAlpha.toDouble()).put("corner", corner).put("accent", accent)
         .put("showClock", showClock).put("showGreeting", showGreeting).put("showModeBar", showModeBar).put("showNow", showNow)
@@ -113,7 +114,8 @@ object Look {
     fun load(j: JSONObject) {
         font = j.optInt("font", 0).coerceIn(0, fonts.size - 1)
         textScale = j.optDouble("textScale", 1.0).toFloat().coerceIn(0.8f, 1.4f)
-        iconSize = j.optInt("iconSize", 54).coerceIn(40, 72)
+        iconSize = j.optInt("iconSize", 54).coerceIn(40, 80)
+        dockIconSize = j.optInt("dockIconSize", 0).let { if (it == 0) 0 else it.coerceIn(36, 80) }
         shape = j.optInt("shape", 0).coerceIn(0, shapes.size - 1)
         labels = j.optBoolean("labels", true)
         bgMode = j.optInt("bgMode", 0).coerceIn(0, 2)

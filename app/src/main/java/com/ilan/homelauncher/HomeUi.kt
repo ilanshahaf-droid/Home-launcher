@@ -84,6 +84,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
@@ -118,7 +119,13 @@ fun HomeScreen(act: MainActivity) {
     }
     val mode = Store.mode(now)
 
-    Column(Modifier.fillMaxSize().background(Look.background()).background(Look.timeShade(now)).statusBarsPadding().navigationBarsPadding()
+    Box(Modifier.fillMaxSize().background(Look.background()).background(Look.timeShade(now))) {
+    Column(Modifier.fillMaxSize().graphicsLayer {
+            val p = 1f - DrawerMotion.pos          // 0 = home, 1 = drawer open
+            alpha = 1f - p
+            translationY = -p * 120f
+            scaleX = 1f - p * 0.06f; scaleY = scaleX
+        }.statusBarsPadding().navigationBarsPadding()
         .pinchToMenu()) {
         // fixed top: clock, mode switch, small schedule window. Swipe down here = notifications
         Column(Modifier.fillMaxWidth()
@@ -170,6 +177,7 @@ fun HomeScreen(act: MainActivity) {
         }
         if (Ui.edit) EditToolbar(mode)
         Dock()
+    }
     }
 }
 
@@ -596,7 +604,7 @@ private fun Dock() {
             val keys = (Drag.dockList() ?: Store.dock).filter { Apps.tile(it) != null }
             if (keys.isEmpty()) Text("גרור לכאן אפליקציות", color = Soft, fontSize = 13.sp,
                 modifier = Modifier.weight(1f).padding(vertical = 20.dp, horizontal = 12.dp))
-            else IconGrid(keys, keys.size, Slot.D, (Look.iconSize * 0.93f).dp, label = false, modifier = Modifier.weight(1f).padding(vertical = 2.dp))
+            else IconGrid(keys, keys.size, Slot.D, (if (Look.dockIconSize > 0) Look.dockIconSize else Look.iconSize).dp, label = false, modifier = Modifier.weight(1f).padding(vertical = 2.dp))
         } else Box(Modifier.fillMaxWidth().height(28.dp).onGloballyPositioned { Drag.dockRect = Rect.Zero }) {
             Box(Modifier.align(Alignment.Center).size(width = 48.dp, height = 5.dp).clip(CircleShape).background(Color(0x88FFFFFF)))
         }

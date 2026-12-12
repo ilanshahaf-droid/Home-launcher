@@ -30,6 +30,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -105,8 +106,13 @@ fun Root(act: MainActivity) {
                     HomeScreen(act)
                     if (DrawerMotion.visible) {
                         // dim the home screen as the drawer comes up, then the drawer itself, following the finger
-                        Box(Modifier.fillMaxSize().graphicsLayer { alpha = (1f - DrawerMotion.pos) }.background(Color(0x66000000)))
-                        Box(Modifier.fillMaxSize().graphicsLayer { translationY = DrawerMotion.pos * size.height }) { DrawerScreen() }
+                        Box(Modifier.fillMaxSize().graphicsLayer { alpha = (1f - DrawerMotion.pos) }.background(Color(0x88000000)))
+                        // the drawer rises with the finger and fades in, so there is no hard edge sliding over the home screen
+                        Box(Modifier.fillMaxSize().graphicsLayer {
+                            val p = DrawerMotion.pos
+                            translationY = p * size.height * 0.35f
+                            alpha = (1f - p * 1.25f).coerceIn(0f, 1f)
+                        }) { DrawerScreen() }
                     }
                 } else when (Ui.screen) {
                     Screen.SETTINGS -> SettingsScreen()
@@ -224,9 +230,12 @@ fun AppIcon(key: String, size: Dp = 54.dp, label: Boolean = true, from: PickTarg
 fun CellWidget(id: Int, size: Dp) {
     val info = androidx.compose.runtime.remember(id) { Widgets.mgr.getAppWidgetInfo(id) }
     if (info == null) { Box(Modifier.size(size).clip(RoundedCornerShape(size * 0.3f)).background(Color(0x33FFFFFF))); return }
-    androidx.compose.ui.viewinterop.AndroidView(modifier = Modifier.size(size + 12.dp), factory = { ctx ->
+    // takes exactly an icon's room in the layout (so its label lines up with the row), the widget itself may spill a little
+    Box(Modifier.size(size), contentAlignment = Alignment.Center) {
+    androidx.compose.ui.viewinterop.AndroidView(modifier = Modifier.requiredSize(size + 12.dp), factory = { ctx ->
         Widgets.host.createView(ctx, id, info).apply { setAppWidget(id, info); setPadding(0, 0, 0, 0) }
     }, update = { v -> runCatching { v.updateAppWidgetOptions(Widgets.sizeOptions(size.value.toInt() + 12, size.value.toInt() + 12)) } })
+    }
 }
 
 /** A folder's own background (from its ⋯ settings), else the design default */
