@@ -56,6 +56,7 @@ import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
@@ -80,8 +81,18 @@ fun DrawerScreen() {
     val ql = q.trim().lowercase()
     val apps = Apps.all.filter { it.pkg !in Store.hidden }
     val mine = apps.filter { it.pkg.startsWith("com.ilan.") }
-    val foundApps = if (ql.isEmpty()) apps else apps.filter { ql in it.label.lowercase() || ql in it.pkg.lowercase() }
-    val foundWeb = if (ql.isEmpty()) Apps.web else Apps.web.filter { ql in it.name.lowercase() }
+    // smart search: best matches first; word starts, initials ("וו" → וואטסאפ), and text typed in the wrong keyboard
+    val foundApps = if (ql.isEmpty()) apps else apps.map { it to Smart.score(it.label, it.pkg, ql) }.filter { it.second > 0 }
+        .sortedByDescending { it.second }.map { it.first }
+    val foundWeb = if (ql.isEmpty()) Apps.web else Apps.web.map { it to Smart.score(it.name, "", ql) }.filter { it.second > 0 }
+        .sortedByDescending { it.second }.map { it.first }
+    val calc = if (pick == null) Smart.calc(q) else null
+    val sets = if (pick == null) Smart.settingsFor(ql) else emptyList()
+    val suggested = if (ql.isEmpty() && pick == null && Look.suggest) remember(Ui.resumed) { Usage.suggestions(Store.cols + 1) } else emptyList()
+    val focusReq = remember { androidx.compose.ui.focus.FocusRequester() }
+    androidx.compose.runtime.LaunchedEffect(Ui.searchFocus) {
+        if (Ui.searchFocus > 0) { kotlinx.coroutines.delay(250); runCatching { focusReq.requestFocus() } }
+    }
 
     fun chosen(key: String) {
         when (pick) {
@@ -124,7 +135,7 @@ fun DrawerScreen() {
                 shape = RoundedCornerShape(24.dp),
                 colors = TextFieldDefaults.colors(focusedContainerColor = Color(0x33FFFFFF), unfocusedContainerColor = Color(0x22FFFFFF),
                     focusedIndicatorColor = Color.Transparent, unfocusedIndicatorColor = Color.Transparent),
-                modifier = Modifier.weight(1f))
+                modifier = Modifier.weight(1f).focusRequester(focusReq))
             Spacer(Modifier.width(8.dp))
             if (pick is PickTarget.Into) RoundBtn(Icons.Default.Check, "סיום", Accent) { Ui.home(); Ui.openFolder = pick.folder }
             else RoundBtn(Icons.Default.Close, "סגירה") { Ui.home() }
@@ -135,6 +146,31 @@ fun DrawerScreen() {
         LazyVerticalGrid(GridCells.Fixed(cols), Modifier.fillMaxSize().nestedScroll(DrawerMotion.drawerConnection).padding(horizontal = 8.dp)) {
             fun header(s: String) = item(span = { GridItemSpan(maxLineSpan) }) { SectionTitle(s, Modifier.padding(start = 8.dp)) }
 
+            if (calc != null) item(span = { GridItemSpan(maxLineSpan) }) {
+                val cb = androidx.compose.ui.platform.LocalClipboardManager.current
+                Row(Modifier.fillMaxWidth().padding(8.dp).clip(RoundedCornerShape(16.dp)).background(Accent.copy(alpha = 0.25f))
+                    .clickable { cb.setText(androidx.compose.ui.text.AnnotatedString(calc)); Apps.toast(c, "הועתק: $calc") }
+                    .padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text("🧮", fontSize = 20.sp); Spacer(Modifier.width(10.dp))
+                    Text("= $calc", color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+                    Text("הקש להעתקה", color = Soft, fontSize = 12.sp)
+                }
+            }
+            if (sets.isNotEmpty()) {
+                header("הגדרות")
+                items(sets, key = { "s$it" }, span = { GridItemSpan(maxLineSpan) }) { a ->
+                    Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 3.dp).clip(RoundedCornerShape(14.dp))
+                        .background(Color(0x1AFFFFFF)).clickable { Smart.openSetting(c, a) }.padding(14.dp),
+                        verticalAlignment = Alignment.CenterVertically) {
+                        Text("⚙️", fontSize = 18.sp); Spacer(Modifier.width(10.dp))
+                        Text(Smart.settingNames[a] ?: a, color = Color.White, fontSize = 15.sp)
+                    }
+                }
+            }
+            if (suggested.isNotEmpty()) {
+                header("מוצעות לך עכשיו")
+                items(suggested, key = { "g$it" }) { k -> AppIcon(k, size = 50.dp, onClick = { chosen(k) }, modifier = Modifier.dragSlot(Slot.W, k)) }
+            }
             if (ql.isNotEmpty() && pick == null) {
                 if (!Data.has(c, Manifest.permission.READ_CONTACTS)) item(span = { GridItemSpan(maxLineSpan) }) {
                     Text("הקש כדי לחפש גם באנשי הקשר", color = Accent, fontSize = 14.sp,
@@ -200,7 +236,10 @@ private fun PersonRow(p: Person) {
             if (!p.phone.isNullOrBlank()) Text(p.phone, color = Soft, fontSize = 12.sp)
         }
         val ph = p.phone
-        if (!ph.isNullOrBlank()) IconButton(onClick = { Data.call(c, ph) }) { Icon(Icons.Default.Call, "חיוג", tint = Accent) }
+        if (!ph.isNullOrBlank()) {
+            IconButton(onClick = { Smart.sms(c, ph) }) { Text("💬", fontSize = 18.sp) }
+            IconButton(onClick = { Data.call(c, ph) }) { Icon(Icons.Default.Call, "חיוג", tint = Accent) }
+        }
     }
 }
 

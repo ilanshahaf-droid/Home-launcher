@@ -17,6 +17,10 @@ import kotlinx.coroutines.delay
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.clickable
+import androidx.core.graphics.drawable.toBitmap
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.combinedClickable
@@ -99,7 +103,7 @@ fun Root(act: MainActivity) {
             }
         }
         Box(Modifier.fillMaxSize().onSizeChanged { DrawerMotion.heightPx = it.height.toFloat().coerceAtLeast(1f) }
-            .pointerInput(Unit) { dragGestures() }) {
+            .pointerInput(Unit) { dragGestures() }.pointerInput(Unit) { homeGestures(act) }) {
             val main = Ui.screen == Screen.HOME || Ui.screen == Screen.DRAWER
             AnimatedContent(targetState = main, label = "screen", transitionSpec = { fadeIn() togetherWith fadeOut() }) { isMain ->
                 if (isMain) Box(Modifier.fillMaxSize()) {
@@ -125,6 +129,7 @@ fun Root(act: MainActivity) {
             if (Ui.homeMenu) HomeMenu()
             if (Ui.openFolder != null) FolderDialog()
             if (Ui.menuFor != null) AppMenu()
+            if (Ui.notifFor != null) NotifPopup()
         }
         }
     }
@@ -298,7 +303,26 @@ fun AppMenu() {
     AlertDialog(onDismissRequest = close, confirmButton = { TextButton(onClick = close) { Text("סגירה") } },
         title = { Text(t.label) }, containerColor = Color(0xFF172033),
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            val sc = androidx.compose.runtime.remember(pkg) { if (pkg != null && !key.startsWith("folder:")) Shortcuts.of(c, pkg) else emptyList() }
+            val nf = Notifs.of(key)
+            Column(Modifier.verticalScroll(androidx.compose.foundation.rememberScrollState()), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                // like Samsung: the latest notification, then the app's own shortcuts, then the actions
+                if (nf != null && !key.startsWith("folder:")) {
+                    NotifCard(nf) { close(); Notifs.open(nf, c) }
+                    Spacer(Modifier.height(6.dp))
+                }
+                sc.forEach { s ->
+                    androidx.compose.foundation.layout.Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
+                        .clickable { close(); Shortcuts.start(c, s) }.padding(horizontal = 8.dp, vertical = 9.dp),
+                        verticalAlignment = Alignment.CenterVertically) {
+                        val ic = androidx.compose.runtime.remember(s.id) { Shortcuts.icon(c, s)?.let { d ->
+                            runCatching { d.toBitmap(64, 64).asImageBitmap() }.getOrNull() } }
+                        if (ic != null) Image(ic, null, Modifier.size(26.dp)) else Spacer(Modifier.size(26.dp))
+                        Spacer(Modifier.width(12.dp))
+                        Text((s.shortLabel ?: s.longLabel ?: "").toString(), color = Color.White, fontSize = 16.sp, maxLines = 1)
+                    }
+                }
+                if (sc.isNotEmpty()) Box(Modifier.fillMaxWidth().padding(vertical = 4.dp).height(1.dp).background(Color(0x33FFFFFF)))
                 items.forEach { (label, act) ->
                     TextButton(onClick = { act(); close() }, modifier = Modifier.fillMaxWidth()) {
                         Text(label, Modifier.fillMaxWidth(), color = Color.White, fontSize = 16.sp)
@@ -311,3 +335,38 @@ fun AppMenu() {
 @Composable
 fun SectionTitle(s: String, modifier: Modifier = Modifier) =
     Text(s, color = Soft, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, modifier = modifier.padding(top = 18.dp, bottom = 6.dp))
+
+/** One notification, as a card */
+@Composable
+fun NotifCard(n: Notif, onClick: () -> Unit) {
+    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(Color(0x22FFFFFF)).clickable { onClick() }.padding(12.dp)) {
+        val ago = ((System.currentTimeMillis() - n.time) / 60000).toInt()
+        Text(if (ago < 1) "עכשיו" else if (ago < 60) "לפני $ago דק׳" else android.text.format.DateFormat.format("HH:mm", n.time).toString(),
+            color = Soft, fontSize = 11.sp)
+        if (n.title.isNotEmpty()) Text(n.title, color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        if (n.text.isNotEmpty()) Text(n.text, color = Color(0xDDFFFFFF), fontSize = 14.sp, maxLines = 4, overflow = TextOverflow.Ellipsis)
+    }
+}
+
+/** Swipe up on an icon with a badge: its latest notification pops up over the icon */
+@Composable
+fun NotifPopup() {
+    val c = LocalContext.current
+    val key = Ui.notifFor ?: return
+    val n = Notifs.of(key) ?: run { Ui.notifFor = null; return }
+    val t = Apps.tile(key)
+    val r = Drag.icons.values.firstOrNull { it.key == key }?.rect
+    val close = { Ui.notifFor = null }
+    Box(Modifier.fillMaxSize().background(Color(0x55000000)).clickable(interactionSource = androidx.compose.runtime.remember {
+        androidx.compose.foundation.interaction.MutableInteractionSource() }, indication = null) { close() }) {
+        val dens = androidx.compose.ui.platform.LocalDensity.current
+        val top = with(dens) { ((r?.top ?: 600f).toDp() - 170.dp).coerceAtLeast(40.dp) }
+        Column(Modifier.padding(top = top, start = 20.dp, end = 20.dp).fillMaxWidth().clip(RoundedCornerShape(22.dp))
+            .background(Color(0xF0172033)).padding(12.dp)) {
+            Text(t?.label ?: "", color = Soft, fontSize = 13.sp, modifier = Modifier.padding(start = 4.dp, bottom = 6.dp))
+            NotifCard(n) { close(); Notifs.open(n, c) }
+            val count = Badges.of(key)
+            if (count > 1) Text("ועוד ${count - 1} התראות", color = Soft, fontSize = 12.sp, modifier = Modifier.padding(start = 4.dp, top = 6.dp))
+        }
+    }
+}

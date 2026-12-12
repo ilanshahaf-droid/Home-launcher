@@ -59,7 +59,14 @@ object Look {
     var font by mutableStateOf(0)
     var textScale by mutableStateOf(1f)
     var iconSize by mutableStateOf(54)
-    var clockContext by mutableStateOf(false)   // home/work + next meeting line under the clock
+    var clockContext by mutableStateOf(false)
+    var gDoubleLock by mutableStateOf(true)      // double tap on an empty spot = screen off
+    var gTwoUp by mutableStateOf(true)           // two fingers up = search
+    var gTwoDown by mutableStateOf(false)        // two fingers down = notifications
+    var gPinch by mutableStateOf(true)           // pinch in = home menu
+    var notifPreview by mutableStateOf(true)     // swipe up on an icon with a badge = its latest notification
+    var suggest by mutableStateOf(true)          // suggested apps in the drawer
+    var cloudAuto by mutableStateOf(true)        // automatic cloud backup   // home/work + next meeting line under the clock
     var dockIconSize by mutableStateOf(0)       // 0 = like the page icons
     var shape by mutableStateOf(0)
     var labels by mutableStateOf(true)
@@ -102,7 +109,9 @@ object Look {
     }
 
     fun toJson(): JSONObject = JSONObject()
-        .put("font", font).put("textScale", textScale.toDouble()).put("iconSize", iconSize).put("dockIconSize", dockIconSize).put("clockContext", clockContext).put("shape", shape).put("labels", labels)
+        .put("font", font).put("textScale", textScale.toDouble()).put("iconSize", iconSize).put("dockIconSize", dockIconSize).put("clockContext", clockContext)
+        .put("gDoubleLock", gDoubleLock).put("gTwoUp", gTwoUp).put("gTwoDown", gTwoDown).put("gPinch", gPinch)
+        .put("notifPreview", notifPreview).put("suggest", suggest).put("cloudAuto", cloudAuto).put("shape", shape).put("labels", labels)
         .put("bgMode", bgMode).put("bgDim", bgDim.toDouble()).put("bgSolid", bgSolid).put("bgGradient", bgGradient)
         .put("cardStyle", cardStyle).put("cardAlpha", cardAlpha.toDouble()).put("corner", corner).put("accent", accent)
         .put("showClock", showClock).put("showGreeting", showGreeting).put("showModeBar", showModeBar).put("showNow", showNow)
@@ -117,6 +126,9 @@ object Look {
         textScale = j.optDouble("textScale", 1.0).toFloat().coerceIn(0.8f, 1.4f)
         iconSize = j.optInt("iconSize", 54).coerceIn(40, 80)
         clockContext = j.optBoolean("clockContext", false)
+        gDoubleLock = j.optBoolean("gDoubleLock", true); gTwoUp = j.optBoolean("gTwoUp", true)
+        gTwoDown = j.optBoolean("gTwoDown", false); gPinch = j.optBoolean("gPinch", true)
+        notifPreview = j.optBoolean("notifPreview", true); suggest = j.optBoolean("suggest", true); cloudAuto = j.optBoolean("cloudAuto", true)
         dockIconSize = j.optInt("dockIconSize", 0).let { if (it == 0) 0 else it.coerceIn(36, 80) }
         shape = j.optInt("shape", 0).coerceIn(0, shapes.size - 1)
         labels = j.optBoolean("labels", true)

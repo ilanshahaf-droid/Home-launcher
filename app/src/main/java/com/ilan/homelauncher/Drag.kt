@@ -305,11 +305,26 @@ suspend fun PointerInputScope.dragGestures() {
                 val ch = awaitPointerEvent(PointerEventPass.Initial).changes.firstOrNull { it.id == down.id }
                 res = when {
                     ch == null || !ch.pressed -> 1
-                    (ch.position - down.position).getDistance() > slop -> 2
+                    (ch.position - down.position).getDistance() > slop -> {
+                        val d = ch.position - down.position
+                        // swipe up on an icon that has a notification: show it (instead of the drawer)
+                        if (onIcon != null && Look.notifPreview && onIcon.slot != Slot.W && d.y < 0 && kotlin.math.abs(d.y) > kotlin.math.abs(d.x) * 1.3f
+                            && Notifs.of(onIcon.key) != null) 3 else 2
+                    }
                     else -> 0
                 }
             }
             res
+        }
+        if (r == 3 && onIcon != null) {
+            if (Look.haptics) Drag.haptic?.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+            Ui.notifFor = onIcon.key
+            while (true) {   // swallow the rest of the swipe
+                val ev = awaitPointerEvent(PointerEventPass.Initial)
+                ev.changes.forEach { it.consume() }
+                if (ev.changes.none { it.pressed }) break
+            }
+            return@awaitEachGesture
         }
         if (r != null) return@awaitEachGesture
         if (onIcon == null) {

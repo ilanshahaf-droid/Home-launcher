@@ -125,8 +125,7 @@ fun HomeScreen(act: MainActivity) {
             alpha = 1f - p
             translationY = -p * 120f
             scaleX = 1f - p * 0.06f; scaleY = scaleX
-        }.statusBarsPadding().navigationBarsPadding()
-        .pinchToMenu()) {
+        }.statusBarsPadding().navigationBarsPadding()) {
         // fixed top: clock, mode switch, small schedule window. Swipe down here = notifications
         Column(Modifier.fillMaxWidth()
             .drawerSwipe(onPullDown = if (Look.swipeNotif) ({ act.expandNotifications() }) else null)
@@ -619,27 +618,5 @@ private fun Dock() {
 }
 
 @Suppress("unused") private val keepIcons = listOf(Icons.Default.Add, Icons.Default.KeyboardArrowDown)
-
-/** Two fingers pinching in on the home screen opens the home menu (like Samsung's edit view) */
-private fun Modifier.pinchToMenu(): Modifier = pointerInput(Unit) {
-    awaitEachGesture {
-        awaitFirstDown(requireUnconsumed = false, pass = androidx.compose.ui.input.pointer.PointerEventPass.Initial)
-        var start = 0f
-        while (true) {
-            val ev = awaitPointerEvent(androidx.compose.ui.input.pointer.PointerEventPass.Initial)
-            val pressed = ev.changes.filter { it.pressed }
-            if (pressed.isEmpty()) break
-            if (pressed.size >= 2) {
-                val d = (pressed[0].position - pressed[1].position).getDistance()
-                if (start == 0f) start = d
-                else if (d < start * 0.7f && !Ui.homeMenu && !Ui.edit) {
-                    ev.changes.forEach { it.consume() }
-                    Ui.homeMenu = true
-                    break
-                }
-            }
-        }
-    }
-}
 
 object FitCache { val map = HashMap<String, Float>() }

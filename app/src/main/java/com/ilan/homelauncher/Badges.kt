@@ -38,6 +38,20 @@ object Badges {
         }
         counts.keys.retainAll(m.keys)
         counts.putAll(m)
+        // newest notification of each app, for the preview
+        val last = HashMap<String, Notif>()
+        list?.forEach { sbn ->
+            val n = sbn.notification
+            if (sbn.isOngoing || (n.flags and android.app.Notification.FLAG_GROUP_SUMMARY) != 0) return@forEach
+            val ex = n.extras
+            val title = ex?.getCharSequence(android.app.Notification.EXTRA_TITLE)?.toString() ?: ""
+            val text = (ex?.getCharSequence(android.app.Notification.EXTRA_BIG_TEXT) ?: ex?.getCharSequence(android.app.Notification.EXTRA_TEXT))?.toString() ?: ""
+            if (title.isEmpty() && text.isEmpty()) return@forEach
+            val cur = last[sbn.packageName]
+            if (cur == null || sbn.postTime > cur.time) last[sbn.packageName] = Notif(sbn.packageName, title, text, sbn.postTime, n.contentIntent)
+        }
+        Notifs.last.keys.retainAll(last.keys)
+        Notifs.last.putAll(last)
     }
 }
 

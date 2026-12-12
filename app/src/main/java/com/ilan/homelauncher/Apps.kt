@@ -233,6 +233,7 @@ object Apps {
     }
 
     fun open(c: Context, key: String) {
+        Usage.opened(key)
         if (key.startsWith("folder:")) { Ui.openFolder = key; return }
         if (key.startsWith("sc:")) {
             val sc = shortcut(key) ?: run { toast(c, "הקיצור לא זמין"); return }

@@ -37,6 +37,8 @@ object Ui {
     var openFolder by mutableStateOf<String?>(null)  // folder key shown as a popup
     var homeMenu by mutableStateOf(false)            // the long-press menu of the home screen
     var resizing by mutableIntStateOf(0)             // widget id whose resize handles are shown (0 = none)
+    var searchFocus by mutableIntStateOf(0)          // bumps to open the drawer with the keyboard up
+    var notifFor by mutableStateOf<String?>(null)    // icon whose latest notification is shown
 
     fun home() { screen = Screen.HOME; pick = null; menuFor = null; drawerQuery = "" }
 }
@@ -49,10 +51,13 @@ class MainActivity : ComponentActivity() {
         Look.init(this)
         Widgets.init(this)
         Apps.load(this)
+        Usage.init(this)
+        Cloud.init(this)
 
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
                 when {
+                    Ui.notifFor != null -> Ui.notifFor = null
                     Ui.menuFor != null -> Ui.menuFor = null
                     Ui.openFolder != null -> Ui.openFolder = null
                     Ui.homeMenu -> Ui.homeMenu = false
@@ -76,7 +81,10 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onStart() { super.onStart(); runCatching { Widgets.host.startListening() } }
-    override fun onStop() { super.onStop(); runCatching { Widgets.host.stopListening() } }
+    override fun onStop() {
+        super.onStop(); runCatching { Widgets.host.stopListening() }
+        if (Look.cloudAuto) Cloud.backup()
+    }
 
     override fun onResume() {
         super.onResume()

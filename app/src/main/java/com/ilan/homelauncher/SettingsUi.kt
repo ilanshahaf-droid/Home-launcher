@@ -160,6 +160,21 @@ fun SettingsScreen() {
                 }
             }
 
+            SectionTitle("מחוות")
+            Box2 {
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    fun set(f: () -> Unit) { f(); Look.save() }
+                    ToggleRow("החלקה למטה – התראות", checked = Look.swipeNotif) { set { Look.swipeNotif = it } }
+                    ToggleRow("הקשה כפולה על מקום ריק – כיבוי מסך", "בפעם הראשונה צריך להפעיל את \"הבית שלי\" בהגדרות הנגישות",
+                        checked = Look.gDoubleLock) { set { Look.gDoubleLock = it } }
+                    ToggleRow("שתי אצבעות למעלה – חיפוש", checked = Look.gTwoUp) { set { Look.gTwoUp = it } }
+                    ToggleRow("שתי אצבעות למטה – התראות", checked = Look.gTwoDown) { set { Look.gTwoDown = it } }
+                    ToggleRow("צביטה – תפריט ההוספה וההגדרות", checked = Look.gPinch) { set { Look.gPinch = it } }
+                    ToggleRow("החלקה למעלה על סמל עם התראה – הצגת ההתראה", checked = Look.notifPreview) { set { Look.notifPreview = it } }
+                    ToggleRow("אפליקציות מוצעות במגירה (לפי השעה)", checked = Look.suggest) { set { Look.suggest = it } }
+                }
+            }
+
             SectionTitle("אפליקציות מוסתרות")
             Box2 {
                 Column {
@@ -196,6 +211,41 @@ fun SettingsScreen() {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Pill("שמירה לקובץ", Modifier.weight(1f)) { exportFile.launch("home-launcher-backup.json") }
                     Pill("שחזור מקובץ", Modifier.weight(1f)) { importFile.launch(arrayOf("application/json", "text/plain", "*/*")) }
+                }
+            }
+            SectionTitle("גיבוי לענן")
+            Box2 {
+                var restoreCode by remember { mutableStateOf("") }
+                var askRestore by remember { mutableStateOf<JSONObject?>(null) }
+                val cb = androidx.compose.ui.platform.LocalClipboardManager.current
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    ToggleRow("גיבוי אוטומטי", "בכל יציאה מדף הבית, רק אם משהו השתנה", checked = Look.cloudAuto) { Look.cloudAuto = it; Look.save() }
+                    Text("הקוד שלך (שמור אותו – איתו משחזרים בטלפון חדש):", color = Soft, fontSize = 13.sp)
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(Cloud.code, color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+                        Pill("העתקה") { cb.setText(androidx.compose.ui.text.AnnotatedString(Cloud.code)); Apps.toast(c, "הקוד הועתק") }
+                    }
+                    Text(if (Cloud.busy) "מגבה…" else if (Cloud.lastSaved == 0L) "עוד לא גובה"
+                        else "גיבוי אחרון: " + android.text.format.DateFormat.format("dd.MM HH:mm", Cloud.lastSaved), color = Soft, fontSize = 13.sp)
+                    Pill("גיבוי עכשיו", bg = Accent) { Cloud.backup(force = true) { ok -> Apps.toast(c, if (ok) "גובה לענן ✓" else "הגיבוי נכשל – בדוק חיבור") } }
+                    androidx.compose.material3.OutlinedTextField(restoreCode, { restoreCode = it.uppercase() }, singleLine = true,
+                        label = { Text("שחזור מקוד") }, modifier = Modifier.fillMaxWidth())
+                    Pill("שחזור") {
+                        val code = restoreCode.ifBlank { Cloud.code }
+                        Cloud.load(code) { j -> if (j == null) Apps.toast(c, "לא נמצא גיבוי לקוד הזה") else askRestore = j }
+                    }
+                }
+                askRestore?.let { j ->
+                    androidx.compose.material3.AlertDialog(onDismissRequest = { askRestore = null }, containerColor = Color(0xFF172033),
+                        title = { Text("לשחזר את הגיבוי?") },
+                        text = { Text("הסידור והעיצוב יוחלפו בגיבוי. הווידג'טים שבטלפון הזה יישארו.") },
+                        confirmButton = { androidx.compose.material3.TextButton(onClick = {
+                            Store.load(j, keepWidgets = true); Store.save()
+                            j.optJSONObject("look")?.let { Look.load(it); Look.save() }
+                            if (restoreCode.isNotBlank()) Cloud.setCode(restoreCode)
+                            askRestore = null; Apps.toast(c, "שוחזר ✓")
+                        }) { Text("שחזור") } },
+                        dismissButton = { androidx.compose.material3.TextButton(onClick = { askRestore = null }) { Text("ביטול") } })
                 }
             }
 

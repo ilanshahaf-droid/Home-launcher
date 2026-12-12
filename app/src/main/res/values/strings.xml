@@ -1,1 +1,2 @@
-<resources><string name="app_name">הבית שלי</string></resources>
+<resources><string name="app_name">הבית שלי</string>    <string name="lock_desc">מאפשר ל\"הבית שלי\" לכבות את המסך בהקשה כפולה על מקום ריק בדף הבית. לא קורא שום תוכן.</string>
+</resources>
