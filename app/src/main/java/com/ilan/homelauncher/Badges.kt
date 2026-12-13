@@ -24,6 +24,8 @@ object Badges {
     /** The count shown on a key: an app, or the sum of a folder's apps */
     fun of(key: String): Int {
         if (key.startsWith("folder:")) return Store.folder(key)?.apps?.sumOf { of(it) } ?: 0
+        // a pinned link (Chrome "add to home screen") belongs to Chrome's package – Chrome's notifications aren't about it
+        if (key.startsWith("sc:")) return 0
         val pkg = Apps.tile(key)?.pkg ?: return 0
         return counts[pkg] ?: 0
     }

@@ -231,19 +231,35 @@ object Apps {
     }
 
     /** Blocking icon load (call from a background coroutine) */
+    /**
+     * An icon as a full square picture (no system mask), so the shape chosen in עיצוב is applied the same way to every icon.
+     * Samsung otherwise pre-cuts adaptive icons into its own squircle, so some looked rounder than others.
+     * With "מקורי" (shape 0) the system shape is kept.
+     */
+    private fun bmp(d: android.graphics.drawable.Drawable, px: Int): android.graphics.Bitmap {
+        if (Look.shape == 0 || android.os.Build.VERSION.SDK_INT < 26 || d !is android.graphics.drawable.AdaptiveIconDrawable) return d.toBitmap(px, px)
+        val b = android.graphics.Bitmap.createBitmap(px, px, android.graphics.Bitmap.Config.ARGB_8888)
+        val cv = android.graphics.Canvas(b)
+        val o = px / 4   // adaptive layers are 108dp, of which the middle 72dp is the visible icon
+        listOfNotNull(d.background, d.foreground).forEach { l -> l.setBounds(-o, -o, px + o, px + o); l.draw(cv) }
+        return b
+    }
+    private var iconShape = -1
+
     fun icon(c: Context, key: String): ImageBitmap? {
+        if (iconShape != Look.shape) { icons.clear(); iconShape = Look.shape }
         icons[key]?.let { return it }
         if (key.startsWith("sc:")) {
             val sc = shortcut(key) ?: return null
             return runCatching {
                 val px = (56 * c.resources.displayMetrics.density).toInt()
-                la(c).getShortcutIconDrawable(sc, c.resources.displayMetrics.densityDpi)?.toBitmap(px, px)?.asImageBitmap()
+                la(c).getShortcutIconDrawable(sc, c.resources.displayMetrics.densityDpi)?.let { bmp(it, px) }?.asImageBitmap()
             }.getOrNull()?.also { icons[key] = it }
         }
         val info = infos[key] ?: return null
         return runCatching {
             val px = (56 * c.resources.displayMetrics.density).toInt()
-            info.getIcon(c.resources.displayMetrics.densityDpi).toBitmap(px, px).asImageBitmap()
+            bmp(info.getIcon(c.resources.displayMetrics.densityDpi), px).asImageBitmap()
         }.getOrNull()?.also { icons[key] = it }
     }
 

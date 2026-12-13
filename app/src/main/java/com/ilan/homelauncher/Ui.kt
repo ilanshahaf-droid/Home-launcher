@@ -143,7 +143,7 @@ fun Root(act: MainActivity) {
 fun rememberIcon(key: String): ImageBitmap? {
     val c = LocalContext.current
     val all = Apps.all
-    val v by produceState<ImageBitmap?>(null, key, all) { value = withContext(Dispatchers.IO) { Apps.icon(c, key) } }
+    val v by produceState<ImageBitmap?>(null, key, all, Look.shape) { value = withContext(Dispatchers.IO) { Apps.icon(c, key) } }
     return v
 }
 
