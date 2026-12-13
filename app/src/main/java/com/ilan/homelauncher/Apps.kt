@@ -38,7 +38,7 @@ object Apps {
 
     val web = listOf(
         WebApp("My-budget-new/", "תקציב", 0xFF16A34A, R.drawable.wa_budget),
-        WebApp("House-manager/", "משק בית", 0xFFF97316, R.drawable.wa_house),
+        WebApp("House-manager/", "Buy the way", 0xFFF97316, R.drawable.wa_house),
         WebApp("Home-hub/", "מסך בית אחד", 0xFF4F46E5, R.drawable.wa_hub),
         WebApp("Hetzi-hetzi/", "חצי חצי", 0xFFDB2777, R.drawable.wa_hetzi),
         WebApp("Ayala-save-money/", "הקופה", 0xFFD97706, R.drawable.wa_kupa),
@@ -56,6 +56,27 @@ object Apps {
         WebApp("My-apps/", "האפליקציות שלי", 0xFF334155, R.drawable.wa_myapps),
     )
     private val webByKey = web.associateBy { it.key }
+    /** web key → the same site installed on the phone as an app (Chrome web app), found by its start address */
+    var installedFor by mutableStateOf(mapOf<String, String>())
+    fun shown(webKey: String) = installedFor[webKey] ?: webKey
+
+    private fun findInstalledWeb(c: Context, entries: List<AppEntry>): Map<String, String> {
+        val m = HashMap<String, String>()
+        val pm = c.packageManager
+        entries.forEach { e ->
+            val url = runCatching {
+                val md = pm.getApplicationInfo(e.pkg, android.content.pm.PackageManager.GET_META_DATA).metaData ?: return@runCatching null
+                md.getString("org.chromium.webapk.shell_apk.startUrl") ?: md.getString("org.chromium.webapk.shell_apk.scope")
+            }.getOrNull() ?: return@forEach
+            val w = web.filter { url.contains("github.io/" + it.path) }.maxByOrNull { it.path.length } ?: return@forEach
+            if (m[w.key] == null) m[w.key] = e.key
+        }
+        // sites installed some other way: same name
+        web.filter { it.key !in m }.forEach { w ->
+            entries.firstOrNull { norm(it.label) == norm(w.name) }?.let { m[w.key] = it.key }
+        }
+        return m
+    }
 
     var all by mutableStateOf(listOf<AppEntry>())
     private val infos = ConcurrentHashMap<String, LauncherActivityInfo>()
@@ -76,8 +97,9 @@ object Apps {
                 infos[k] = it
                 AppEntry(k, it.componentName.packageName, it.componentName.className, it.label.toString())
             }.filter { it.pkg != app.packageName }.sortedWith { a, b -> col.compare(a.label, b.label) }
+            val inst = findInstalledWeb(app, entries)
             main.post {
-                all = entries; seedDefaults(app); useInstalledWebApps()
+                all = entries; installedFor = inst; seedDefaults(app); useInstalledWebApps()
                 if (added != null && Look.autoAdd) autoAdd(added)
             }
         }.start()
@@ -117,6 +139,7 @@ object Apps {
         val used = Store.allKeys()
         web.forEach { w ->
             if (w.key !in used) return@forEach
+            installedFor[w.key]?.let { Store.replaceKey(w.key, it); return@forEach }
             val n = norm(w.name)
             val cand = all.filter { a -> val l = norm(a.label); l == n || l.startsWith(n) || (n.length >= 4 && n.startsWith(l) && l.length >= 4) }
             val pick = cand.firstOrNull { it.pkg.contains("webapk") } ?: cand.singleOrNull() ?: return@forEach

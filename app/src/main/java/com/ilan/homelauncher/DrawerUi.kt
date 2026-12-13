@@ -130,7 +130,7 @@ fun DrawerScreen() {
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Go),
                 keyboardActions = KeyboardActions(onGo = {
                     focus.clearFocus()
-                    (foundApps.firstOrNull()?.key ?: foundWeb.firstOrNull()?.key)?.let { chosen(it) }
+                    (foundApps.firstOrNull()?.key ?: foundWeb.firstOrNull()?.key?.let { Apps.shown(it) })?.let { chosen(it) }
                 }),
                 shape = RoundedCornerShape(24.dp),
                 colors = TextFieldDefaults.colors(focusedContainerColor = Color(0x33FFFFFF), unfocusedContainerColor = Color(0x22FFFFFF),
@@ -187,7 +187,10 @@ fun DrawerScreen() {
             }
             if (foundWeb.isNotEmpty()) {
                 header("האתרים שלי")
-                items(foundWeb, key = { "w" + it.key }) { w -> AppIcon(w.key, size = 50.dp, onClick = { chosen(w.key) }, modifier = Modifier.dragSlot(Slot.W, w.key).then(inFolderMark(w.key))) }
+                items(foundWeb, key = { "w" + it.key }) { w ->
+                    val k = Apps.shown(w.key)   // the installed web app when there is one (its own name and icon)
+                    AppIcon(k, size = 50.dp, onClick = { chosen(k) }, modifier = Modifier.dragSlot(Slot.W, k).then(inFolderMark(k)))
+                }
             }
             if (foundApps.isNotEmpty()) {
                 header(if (ql.isEmpty()) "כל האפליקציות" else "אפליקציות")
