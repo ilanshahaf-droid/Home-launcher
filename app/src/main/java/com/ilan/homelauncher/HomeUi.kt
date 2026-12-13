@@ -17,6 +17,7 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
@@ -158,7 +159,7 @@ fun HomeScreen(act: MainActivity) {
                 }
             }
             HorizontalPager(ps, Modifier.weight(1f).fillMaxWidth().onGloballyPositioned { Drag.pagerRect = it.boundsInRoot() },
-                beyondViewportPageCount = 1,
+                beyondViewportPageCount = 1, userScrollEnabled = Ui.resizing == 0,
                 // a light flick is enough to turn the page, and it lands softly without a bounce
                 flingBehavior = androidx.compose.foundation.pager.PagerDefaults.flingBehavior(ps,
                     snapAnimationSpec = androidx.compose.animation.core.spring(dampingRatio = 1f, stiffness = 500f),
@@ -344,17 +345,13 @@ private fun ResizeFrame(r0: WidgetRef, mode: Mode, page: Int, rowPx: Float) {
     }
     var moveY by remember { mutableFloatStateOf(0f) }
     Box(Modifier.fillMaxSize()) {
-        // the middle: move sideways; a long drag up / down swaps with the widget above / below
+        // the middle: only moves sideways (up/down is done with ▲ ▼, a drag used to swap widgets by accident)
         Box(Modifier.fillMaxSize().padding(14.dp).border(2.dp, Look.accentColor, Look.cardShape)
             .background(Look.accentColor.copy(alpha = 0.12f), Look.cardShape)
             .pointerInput(Unit) {
-                detectDragGestures(onDragStart = { moveY = 0f }, onDragEnd = {
-                    val g = ResizeState.geom
-                    if (g != null && kotlin.math.abs(moveY) > g.h * density * 0.6f) Store.moveWidget(mode, page, g.id, if (moveY > 0) 1 else -1)
-                    commit()
-                }) { ch, d ->
-                    ch.consume(); moveY += d.y
-                    upd { g -> g.copy(x = (g.x + d.x / rowPx).coerceIn(0f, 1f - g.w)) }
+                detectHorizontalDragGestures(onDragEnd = { commit() }) { ch, dx ->
+                    ch.consume()
+                    upd { g -> g.copy(x = (g.x + dx / rowPx).coerceIn(0f, 1f - g.w)) }
                 }
             })
         Handle(AbsoluteAlignment.TopLeft, l = true, t = true); Handle(Alignment.TopCenter, t = true); Handle(AbsoluteAlignment.TopRight, rt = true, t = true)
@@ -362,6 +359,10 @@ private fun ResizeFrame(r0: WidgetRef, mode: Mode, page: Int, rowPx: Float) {
         Handle(AbsoluteAlignment.BottomLeft, l = true, b = true); Handle(Alignment.BottomCenter, b = true); Handle(AbsoluteAlignment.BottomRight, rt = true, b = true)
         Row(Modifier.align(Alignment.Center).clip(RoundedCornerShape(20.dp)).background(Color(0xEE172033)).padding(4.dp),
             horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            val ws = Store.pagesOf(mode).getOrNull(page)?.widgets ?: emptyList()
+            val idx = ws.indexOfFirst { it.id == r0.id }
+            if (idx > 0) Pill("▲", bg = Color(0x33FFFFFF)) { commit(); Store.moveWidget(mode, page, r0.id, -1) }
+            if (idx in 0 until ws.size - 1) Pill("▼", bg = Color(0x33FFFFFF)) { commit(); Store.moveWidget(mode, page, r0.id, 1) }
             Pill(if (r0.card) "▣ רקע" else "▢ רקע", bg = Color(0x33FFFFFF)) { Store.toggleWidgetCard(mode, page, r0.id) }
             Pill("🗑", bg = Color(0x55DC2626)) { Ui.resizing = 0; ResizeState.geom = null; Widgets.remove(mode, page, r0.id) }
             Pill("✓", bg = Look.accentColor) { commit(); Ui.resizing = 0; ResizeState.geom = null }
