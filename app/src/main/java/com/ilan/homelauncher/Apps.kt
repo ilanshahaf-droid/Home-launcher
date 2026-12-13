@@ -86,9 +86,36 @@ object Apps {
 
     private fun la(c: Context) = c.getSystemService(LauncherApps::class.java)
 
+    // ---- start-up cache: the app list and icons from last time, so the home screen is full at once ----
+    private fun listFile(c: Context) = java.io.File(c.filesDir, "apps.json")
+    private fun iconFile(c: Context, key: String) =
+        java.io.File(java.io.File(c.cacheDir, "icons").apply { mkdirs() }, "${Look.shape}_" + Integer.toHexString(key.hashCode()) + ".png")
+
+    private fun readCachedList(c: Context): List<AppEntry> = runCatching {
+        val a = org.json.JSONArray(listFile(c).readText())
+        (0 until a.length()).map { a.getJSONObject(it).let { o -> AppEntry(o.getString("k"), o.getString("p"), o.getString("c"), o.getString("l")) } }
+    }.getOrDefault(emptyList())
+
+    private fun writeCachedList(c: Context, l: List<AppEntry>) = runCatching {
+        val a = org.json.JSONArray()
+        l.forEach { a.put(org.json.JSONObject().put("k", it.key).put("p", it.pkg).put("c", it.cls).put("l", it.label)) }
+        listFile(c).writeText(a.toString())
+    }
+
+    private fun dropIcons(c: Context?, pkg: String) {
+        icons.keys.filter { it.startsWith("app:$pkg/") }.forEach { k ->
+            icons.remove(k); c?.let { cc -> java.io.File(cc.cacheDir, "icons").listFiles()?.forEach { f ->
+                if (f.name.endsWith(Integer.toHexString(k.hashCode()) + ".png")) f.delete() } }
+        }
+    }
+
     fun load(c: Context, added: String? = null) {
         val app = c.applicationContext
         appCtx = app; noShortcut.clear()
+        if (all.isEmpty()) {   // first start of the process: show last time's list right away
+            val cached = readCachedList(app)
+            if (cached.isNotEmpty()) all = cached
+        }
         Thread {
             val list = la(app).getActivityList(null, Process.myUserHandle())
             val col = Collator.getInstance(Locale("he"))
@@ -98,6 +125,7 @@ object Apps {
                 AppEntry(k, it.componentName.packageName, it.componentName.className, it.label.toString())
             }.filter { it.pkg != app.packageName }.sortedWith { a, b -> col.compare(a.label, b.label) }
             val inst = findInstalledWeb(app, entries)
+            writeCachedList(app, entries)
             main.post {
                 all = entries; installedFor = inst; seedDefaults(app); useInstalledWebApps()
                 if (added != null && Look.autoAdd) autoAdd(added)
@@ -108,14 +136,14 @@ object Apps {
             la(app).registerCallback(object : LauncherApps.Callback() {
                 override fun onPackageRemoved(p: String, u: UserHandle) = changed(p)
                 override fun onPackageAdded(p: String, u: UserHandle) {
-                    icons.keys.filter { it.startsWith("app:$p/") }.forEach { icons.remove(it) }
+                    dropIcons(app, p)
                     load(app, added = p); Updates.forget(p)
                 }
                 override fun onPackageChanged(p: String, u: UserHandle) = changed(p)
                 override fun onPackagesAvailable(p: Array<out String>, u: UserHandle, r: Boolean) = load(app)
                 override fun onPackagesUnavailable(p: Array<out String>, u: UserHandle, r: Boolean) = load(app)
                 private fun changed(p: String) {
-                    icons.keys.filter { it.startsWith("app:$p/") }.forEach { icons.remove(it) }
+                    dropIcons(app, p)
                     load(app); Updates.forget(p)
                 }
             }, main)
@@ -279,10 +307,16 @@ object Apps {
                 la(c).getShortcutIconDrawable(sc, c.resources.displayMetrics.densityDpi)?.let { bmp(it, px) }?.asImageBitmap()
             }.getOrNull()?.also { icons[key] = it }
         }
+        // saved from last time (fast at start-up)
+        val f = iconFile(c, key)
+        if (key.startsWith("app:") && f.exists()) runCatching { android.graphics.BitmapFactory.decodeFile(f.path)?.asImageBitmap() }
+            .getOrNull()?.let { icons[key] = it; return it }
         val info = infos[key] ?: return null
         return runCatching {
             val px = (56 * c.resources.displayMetrics.density).toInt()
-            bmp(info.getIcon(c.resources.displayMetrics.densityDpi), px).asImageBitmap()
+            val b = bmp(info.getIcon(c.resources.displayMetrics.densityDpi), px)
+            runCatching { f.outputStream().use { b.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it) } }
+            b.asImageBitmap()
         }.getOrNull()?.also { icons[key] = it }
     }
 
