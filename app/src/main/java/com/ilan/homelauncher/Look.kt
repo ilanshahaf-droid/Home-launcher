@@ -174,10 +174,30 @@ object Look {
         p.edit().putString("all", j).commit()
         return p.getString("all", "") == j
     }
-    fun reset() { load(JSONObject()); save() }
+    private const val SAMSUNG = """{"fixedTop":false,"clockStyle":1,"folderLook":2,"folderGrid":4,"badges":2,"iconSize":60,"bgMode":0,"bgDim":0.0,"cardStyle":3,"labels":true,"showSearch":false,"showDots":true,"folderCols":4}"""
+    fun reset() { mark(force = true); load(JSONObject()); save() }
+
+    // ---- undo for design changes ----
+    val undoStack = androidx.compose.runtime.mutableStateListOf<String>()
+    private var lastMark = 0L
+    /** Remembers the look before a change (a slider drag counts as one change) */
+    fun mark(force: Boolean = false) {
+        val now = System.currentTimeMillis()
+        val cur = toJson().toString()
+        if (!force && now - lastMark < 900) { lastMark = now; return }
+        lastMark = now
+        if (undoStack.lastOrNull() != cur) undoStack.add(cur)
+        while (undoStack.size > 30) undoStack.removeAt(0)
+    }
+    fun undo(): Boolean {
+        val prev = undoStack.removeLastOrNull() ?: return false
+        load(JSONObject(prev)); save(); lastMark = 0L
+        return true
+    }
 
     /** Ready-made looks */
     val presets = listOf(
+        "כמו בסמסונג" to { load(JSONObject(SAMSUNG)); save() },
         "קלאסי" to { reset() },
         "לילה" to { reset(); bgMode = 2; bgGradient = 0; accent = 1; font = 1; save() },
         "אוקיינוס" to { reset(); bgMode = 2; bgGradient = 1; accent = 2; font = 3; corner = 28; save() },

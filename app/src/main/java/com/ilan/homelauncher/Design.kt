@@ -28,6 +28,10 @@ import androidx.compose.material3.Slider
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -41,11 +45,25 @@ import androidx.compose.ui.unit.sp
 /** "עיצוב" – everything about how the home screen looks. Every change applies at once. */
 @Composable
 fun DesignScreen() {
-    fun ch(f: () -> Unit) { f(); Look.save() }
+    fun ch(f: () -> Unit) { Look.mark(); f(); Look.save() }
+    var askPreset by remember { mutableStateOf(-1) }     // -2 = full reset
+    if (askPreset != -1) androidx.compose.material3.AlertDialog(onDismissRequest = { askPreset = -1 }, containerColor = Color(0xFF172033),
+        title = { Text(if (askPreset == -2) "לאפס את כל העיצוב?" else "להחליף לערכה \"${Look.presets[askPreset].first}\"?") },
+        text = { Text("כל הגדרות העיצוב יוחלפו. אפשר לחזור אחורה בכפתור \"↶ ביטול\".") },
+        confirmButton = { androidx.compose.material3.TextButton(onClick = {
+            Look.mark(force = true)
+            if (askPreset == -2) Look.reset() else Look.presets[askPreset].second()
+            askPreset = -1
+        }) { Text("כן") } },
+        dismissButton = { androidx.compose.material3.TextButton(onClick = { askPreset = -1 }) { Text("ביטול") } })
     Column(Modifier.fillMaxSize().background(GlassStrong).statusBarsPadding().navigationBarsPadding()) {
         Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
             Text("🎨 עיצוב", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f).padding(start = 6.dp))
             val ctxS = androidx.compose.ui.platform.LocalContext.current
+            if (Look.undoStack.isNotEmpty()) {
+                Pill("↶ ביטול", bg = Color(0x33FFFFFF)) { Look.undo() }
+                Spacer(Modifier.width(8.dp))
+            }
             Pill("💾 שמירה", bg = Look.accentColor) {
                 val ok = Look.saveNow() && Store.saveNow()
                 Apps.toast(ctxS, if (ok) "השינויים נשמרו ✓" else "השמירה נכשלה – נסה שוב"); if (ok) Ui.home()
@@ -57,7 +75,8 @@ fun DesignScreen() {
             Preview()
 
             SectionTitle("ערכות מוכנות")
-            Chips(Look.presets.map { it.first }, -1) { Look.presets[it].second() }
+            // a ready-made look replaces everything, so it asks first (a stray tap while scrolling used to wipe the design)
+            Chips(Look.presets.map { it.first }, -1) { askPreset = it }
 
             SectionTitle("גופן")
             Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -167,7 +186,7 @@ fun DesignScreen() {
             Toggle("רטט בגרירה ובלחיצה ארוכה", Look.haptics) { ch { Look.haptics = it } }
 
             Spacer(Modifier.height(16.dp))
-            Pill("איפוס העיצוב לברירת המחדל", Modifier.fillMaxWidth(), bg = Color(0x55DC2626)) { Look.reset() }
+            Pill("איפוס העיצוב לברירת המחדל", Modifier.fillMaxWidth(), bg = Color(0x55DC2626)) { askPreset = -2 }
             Spacer(Modifier.height(30.dp))
         }
     }
