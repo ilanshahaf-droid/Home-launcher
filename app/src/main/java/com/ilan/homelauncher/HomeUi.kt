@@ -215,7 +215,7 @@ private fun PageContent(act: MainActivity, mode: Mode, i: Int) {
     val conn = remember {
         object : NestedScrollConnection {
             override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset {
-                if (source == NestedScrollSource.UserInput && available.y > 0f && !DrawerMotion.dragging && Look.swipeNotif) {
+                if (source == NestedScrollSource.UserInput && available.y > 0f && !DrawerMotion.dragging && Look.swipeNotif && !Ui.touchWidget) {
                     pull += available.y
                     if (pull > 160f) { pull = -1e9f; act.expandNotifications() }
                 }
