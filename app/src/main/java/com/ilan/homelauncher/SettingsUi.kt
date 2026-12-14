@@ -376,7 +376,17 @@ fun WidgetPicker(act: MainActivity) {
                     }
                 }
                 Row(Modifier.fillMaxWidth().padding(vertical = 4.dp).clip(RoundedCornerShape(16.dp)).background(Color(0x1FFFFFFF))
-                    .clickable { Ui.home(); Ui.edit = true; Widgets.add(act, info, Ui.widgetMode, Ui.widgetPage) }.padding(10.dp),
+                    .clickable {
+                        val d = c.resources.displayMetrics.density
+                        val small = info.minWidth / d <= 110 && info.minHeight / d <= 110
+                        Ui.home()
+                        if (small) {
+                            // a 1×1 widget (a button) sits in the app grid like an icon
+                            val key = "p1:${info.provider.packageName}/${info.provider.className.substringAfterLast('.')}|${info.loadLabel(c.packageManager)}"
+                            Store.addFav(Ui.widgetMode, Ui.widgetPage, key)
+                            Widgets.addCell(act, info, key)
+                        } else { Ui.edit = true; Widgets.add(act, info, Ui.widgetMode, Ui.widgetPage) }
+                    }.padding(10.dp),
                     verticalAlignment = Alignment.CenterVertically) {
                     Box(Modifier.size(72.dp), contentAlignment = Alignment.Center) {
                         prev?.let { Image(it, null, Modifier.size(72.dp)) }
