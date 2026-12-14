@@ -12,6 +12,7 @@ import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.absoluteOffset
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.wrapContentSize
@@ -114,7 +115,7 @@ object Drag {
         else -> Ui.screen == Screen.HOME && DrawerMotion.pos >= 0.999f && !Ui.homeMenu
     }
 
-    fun hit(p: Offset): Entry? = if (Ui.menuFor != null) null else icons.values.firstOrNull { it.rect.contains(p) && usable(it.slot) }
+    fun hit(p: Offset): Entry? = if (Ui.menuFor != null) null else icons.values.firstOrNull { !Store.isGap(it.key) && it.rect.contains(p) && usable(it.slot) }
 
     private fun buzz(t: HapticFeedbackType = HapticFeedbackType.TextHandleMove) { if (Look.haptics) haptic?.performHapticFeedback(t) }
 
@@ -138,7 +139,7 @@ object Drag {
         mode = Store.mode()
         val pages = Store.pagesOf(mode)
         pagesBefore = pages.size
-        work = pages.mapIndexed { i, p -> i to p.apps.filter { Apps.tile(it) != null } }.toMap()
+        work = pages.mapIndexed { i, p -> i to p.apps.filter { Store.isGap(it) || Apps.tile(it) != null } }.toMap()
         dock = Store.dock.filter { Apps.tile(it) != null }
         active = true
         if (source == Slot.W) { Ui.drawerQuery = ""; Ui.screen = Screen.HOME }
@@ -169,10 +170,10 @@ object Drag {
             .minByOrNull { (it.rect.center - finger).getDistanceSquared() }
             ?.takeIf { it.rect.inflate(slack).contains(finger) }
 
-    /** Removes k from every list and returns where it was on the pages (page, index) */
+    /** Takes k out (on a page its cell stays, empty) and returns where it was on the pages (page, index) */
     private fun takeOut(k: String): Pair<Int, Int>? {
         var at: Pair<Int, Int>? = null
-        work = work.mapValues { (i, l) -> val x = l.indexOf(k); if (x >= 0) at = i to x; l - k }
+        work = work.mapValues { (i, l) -> val x = l.indexOf(k); if (x >= 0) { at = i to x; l.toMutableList().also { it[x] = Store.newGap() } } else l }
         dock = dock - k
         return at
     }
@@ -181,7 +182,7 @@ object Drag {
         val page = currentPage()
         val list = work[page] ?: emptyList()
         val near = nearest(Slot.P(mode, page), list, finger, 20f)
-        if (near != null && near.key != k && !k.startsWith("folder:") &&
+        if (near != null && near.key != k && !k.startsWith("folder:") && !Store.isGap(near.key) &&
             near.rect.deflate(near.rect.width * 0.27f).contains(finger)) {
             // aiming at the middle of another icon: drop = folder
             if (mergeKey != near.key) { mergeKey = near.key; buzz() }
@@ -191,19 +192,29 @@ object Drag {
         if (near != null) {
             if (near.key == k) { clearPending(); return }
             val target = near.key
+            // fixed places: the dragged icon takes this cell; an icon that was there moves to the dragged one's old cell
             propose("p$page:$target") {
                 val idx = (work[page] ?: emptyList()).indexOf(target)
                 if (idx >= 0) {
-                    takeOut(k)
-                    val l = (work[page] ?: emptyList()).toMutableList(); l.add(idx.coerceIn(0, l.size), k)
+                    val from = takeOut(k)
+                    val l = (work[page] ?: emptyList()).toMutableList()
+                    l[idx] = k
+                    if (!Store.isGap(target)) {
+                        if (from != null && from.first == page) l[from.second] = target
+                        else if (from != null) work = work + (from.first to work[from.first]!!.toMutableList().also { it[from.second] = target })
+                        else { val g = l.indexOfFirst { Store.isGap(it) }; if (g >= 0) l[g] = target else l += target }
+                    }
                     work = work + (page to l); buzz()
                 }
             }
         } else if (k !in list) {
-            // empty space on the page: put it at the end
+            // empty space on the page: into the first empty cell, or after the last icon
             propose("pend$page") {
                 takeOut(k)
-                work = work + (page to (work[page] ?: emptyList()) + k); buzz()
+                val l = (work[page] ?: emptyList()).toMutableList()
+                val g = l.indexOfFirst { Store.isGap(it) }
+                if (g >= 0) l[g] = k else l += k
+                work = work + (page to l); buzz()
             }
         } else clearPending()
     }
@@ -228,7 +239,7 @@ object Drag {
                 val idx = dock.indexOf(target)
                 dock = dock.toMutableList().also { it[idx] = k }
                 val (pg, pi) = at ?: (currentPage() to (work[currentPage()]?.size ?: 0))
-                val l = (work[pg] ?: emptyList()).toMutableList(); l.add(pi.coerceIn(0, l.size), target)
+                val l = (work[pg] ?: emptyList()).toMutableList(); if (pi < l.size) l[pi] = target else l += target
                 work = work + (pg to l); buzz()
             }
         }
@@ -271,16 +282,18 @@ object Drag {
         if (overRemove) takeOut(k)
         else if (m == null && work.values.none { k in it } && k !in dock) {
             // dropped from the drawer on nothing in particular: end of the current page
-            val p = currentPage(); work = work + (p to (work[p] ?: emptyList()) + k)
+            val p = currentPage(); val l = (work[p] ?: emptyList()).toMutableList()
+            val g = l.indexOfFirst { Store.isGap(it) }; if (g >= 0) l[g] = k else l += k
+            work = work + (p to l)
         }
         // save
         val pages = Store.pagesOf(mode)
-        work.forEach { (i, l) -> if (i < pages.size && pages[i].apps.filter { Apps.tile(it) != null } != l) Store.setApps(mode, i, l) }
+        work.forEach { (i, l) -> if (i < pages.size && pages[i].apps.filter { Store.isGap(it) || Apps.tile(it) != null } != l) Store.setApps(mode, i, l) }
         if (Store.dock.filter { Apps.tile(it) != null } != dock) Store.updateDock(dock)
         // pages added while dragging that stayed empty go away
         for (i in Store.pagesOf(mode).size - 1 downTo pagesBefore) {
             val pg = Store.pagesOf(mode).getOrNull(i) ?: continue
-            if (pg.apps.isEmpty() && pg.widgets.isEmpty()) Store.removePage(mode, i)
+            if (pg.apps.none { !Store.isGap(it) } && pg.widgets.isEmpty()) Store.removePage(mode, i)
         }
         buzz(HapticFeedbackType.LongPress)
         reset()
@@ -400,7 +413,11 @@ fun IconGrid(keys: List<String>, cols: Int, slot: Slot, iconSize: Dp, label: Boo
                     .graphicsLayer { alpha = if (Drag.isLifted(k)) 0f else 1f; scaleX = sc; scaleY = sc },
                     contentAlignment = Alignment.Center) {
                     if (merge) Box(Modifier.matchParentSize().clip(RoundedCornerShape(18.dp)).background(Look.accentColor.copy(alpha = 0.35f)))
-                    AppIcon(k, size = iconSize, label = label && Look.labels)
+                    if (Store.isGap(k)) {
+                        // an empty cell keeps its place; while dragging it shows faintly so you can aim at it
+                        Box(Modifier.size(iconSize, iconSize + if (label && Look.labels) (6f + 17f * Look.textScale).dp else 0.dp)
+                            .clip(RoundedCornerShape(16.dp)).background(if (Drag.active) Color(0x22FFFFFF) else Color.Transparent))
+                    } else AppIcon(k, size = iconSize, label = label && Look.labels)
                 }
             }
         }

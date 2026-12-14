@@ -230,7 +230,7 @@ private fun PageContent(act: MainActivity, mode: Mode, i: Int) {
         val geo = page.widgets.map { if (Ui.resizing == it.id) ResizeState.geom ?: it else it }
         val rows = widgetRows(geo)
         val widgetsH = rows.sumOf { r -> r.maxOf { it.h } + 8 }
-        val keys = (Drag.appsFor(mode, i) ?: page.apps).filter { Apps.tile(it) != null }
+        val keys = Store.visible(Drag.appsFor(mode, i) ?: page.apps)
         val n = ((keys.size + Store.cols - 1) / Store.cols).coerceAtLeast(1)
         val labelH = if (Look.labels) 4f + 17f * Look.textScale else 0f
         val perRow = (maxHeight.value - widgetsH - 44f) / n
@@ -533,11 +533,11 @@ fun SmallBtn(s: String, onClick: () -> Unit) =
 
 @Composable
 private fun FavGrid(mode: Mode, page: Int, apps: List<String>, icon: androidx.compose.ui.unit.Dp = Look.iconSize.dp, extraRowPx: Int = 0) {
-    val keys = apps.filter { Apps.tile(it) != null }
-    if (keys.isEmpty() && !Ui.edit && !Drag.active) return
+    val keys = Store.visible(apps)
+    if (keys.none { !Store.isGap(it) } && !Ui.edit && !Drag.active) return
     Card {
         Column {
-            if (keys.isEmpty()) Text(if (Drag.active) "שחרר כאן כדי להוסיף לדף הזה" else "אין עדיין אפליקציות בדף הזה – הוסף למטה",
+            if (keys.none { !Store.isGap(it) }) Text(if (Drag.active) "שחרר כאן כדי להוסיף לדף הזה" else "אין עדיין אפליקציות בדף הזה – הוסף למטה",
                 color = Soft, fontSize = 13.sp, modifier = Modifier.padding(vertical = 18.dp))
             IconGrid(keys, Store.cols, Slot.P(mode, page), icon, label = true, modifier = Modifier.fillMaxWidth(), extraRowPx = extraRowPx)
         }

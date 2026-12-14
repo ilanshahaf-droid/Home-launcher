@@ -201,9 +201,24 @@ object Store {
     }
     fun allApps(m: Mode) = pagesOf(m).flatMap { it.apps }
 
-    fun setApps(m: Mode, i: Int, l: List<String>) = editPage(m, i) { it.copy(apps = l.distinct()) }
-    fun addFav(m: Mode, i: Int, k: String) = editPage(m, i) { if (k in it.apps) it else it.copy(apps = it.apps + k) }
-    fun removeFav(m: Mode, i: Int, k: String) = editPage(m, i) { it.copy(apps = it.apps - k) }
+    // ---- fixed places: an icon keeps its cell; removing it leaves an empty cell ("gap:…") until something is put there ----
+    private var gapN = 0L
+    fun isGap(k: String) = k.startsWith("gap:")
+    fun newGap() = "gap:" + System.currentTimeMillis().toString(36) + (gapN++)
+    /** what a page shows: its icons and empty cells (an app that is gone also leaves an empty cell) */
+    fun visible(l: List<String>) = l.mapIndexed { i, k -> if (isGap(k) || Apps.tile(k) != null || Apps.all.isEmpty()) k else "gap:missing$i" }
+        .let { v -> if (Apps.all.isEmpty()) v.filter { isGap(it) || Apps.tile(it) != null } else v }
+    private fun trimGaps(l: List<String>) = l.dropLastWhile { isGap(it) }
+
+    fun setApps(m: Mode, i: Int, l: List<String>) = editPage(m, i) { it.copy(apps = trimGaps(l.distinct())) }
+    /** a new icon goes into the first empty cell of the page, or after the last icon */
+    fun addFav(m: Mode, i: Int, k: String) = editPage(m, i) {
+        if (k in it.apps) it else {
+            val g = it.apps.indexOfFirst { a -> isGap(a) }
+            it.copy(apps = if (g >= 0) it.apps.toMutableList().also { l -> l[g] = k } else it.apps + k)
+        }
+    }
+    fun removeFav(m: Mode, i: Int, k: String) = editPage(m, i) { it.copy(apps = trimGaps(it.apps.map { a -> if (a == k) newGap() else a })) }
     fun moveFav(m: Mode, i: Int, k: String, by: Int) = editPage(m, i) { pg ->
         val l = pg.apps.toMutableList(); val a = l.indexOf(k); val b = a + by
         if (a < 0 || b !in l.indices) pg else { l.removeAt(a); l.add(b, k); pg.copy(apps = l) }
