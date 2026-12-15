@@ -170,6 +170,26 @@ object Drag {
             .minByOrNull { (it.rect.center - finger).getDistanceSquared() }
             ?.takeIf { it.rect.inflate(slack).contains(finger) }
 
+    /** Which grid cell (index in the page list) the finger is over, worked out from where the page's icons are */
+    private fun cellAt(page: Int, list: List<String>, finger: Offset): Int? {
+        val slot = Slot.P(mode, page)
+        fun rectOf(k: String?) = k?.let { kk -> icons.values.firstOrNull { it.slot == slot && it.key == kk }?.rect }
+        val r0 = rectOf(list.firstOrNull()) ?: return null
+        val cols = Store.cols
+        val r1 = rectOf(list.getOrNull(1))
+        val dx = if (r1 != null && kotlin.math.abs(r1.center.x - r0.center.x) > 4f) r1.center.x - r0.center.x
+            else -r0.width                      // right-to-left by default
+        val rDown = rectOf(list.getOrNull(cols))
+        val dy = if (rDown != null && rDown.center.y - r0.center.y > 4f) rDown.center.y - r0.center.y else r0.height
+        val col = kotlin.math.round((finger.x - r0.center.x) / dx).toInt()
+        val row = kotlin.math.round((finger.y - r0.center.y) / dy).toInt()
+        if (col !in 0 until cols || row < 0) return null
+        val rows = (list.size + cols - 1) / cols
+        if (row > rows) return null              // at most one row past the last one
+        if (finger.y > pagerRect.bottom) return null
+        return row * cols + col
+    }
+
     /** Takes k out (on a page its cell stays, empty) and returns where it was on the pages (page, index) */
     private fun takeOut(k: String): Pair<Int, Int>? {
         var at: Pair<Int, Int>? = null
@@ -181,6 +201,18 @@ object Drag {
     private fun hoverPage(k: String, finger: Offset) {
         val page = currentPage()
         val list = work[page] ?: emptyList()
+        // an empty cell after the last icon (e.g. the end of the bottom row): the icon goes exactly there
+        val cell = cellAt(page, list, finger)
+        if (cell != null && cell >= list.size) {
+            propose("pcell$page:$cell") {
+                takeOut(k)
+                val l = (work[page] ?: emptyList()).toMutableList()
+                while (l.size < cell) l += Store.newGap()
+                if (cell < l.size) l[cell] = k else l += k
+                work = work + (page to l); buzz()
+            }
+            return
+        }
         val near = nearest(Slot.P(mode, page), list, finger, 20f)
         if (near != null && near.key != k && !k.startsWith("folder:") && !Store.isGap(near.key) &&
             near.rect.deflate(near.rect.width * 0.27f).contains(finger)) {
