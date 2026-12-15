@@ -337,3 +337,28 @@ suspend fun PointerInputScope.widgetTouch() {
         Ui.touchWidget = false
     }
 }
+
+// ───────────────────────── crash log (so a crash can be sent and fixed) ─────────────────────────
+
+object CrashLog {
+    private var file: java.io.File? = null
+    private var ver = ""
+    fun install(c: Context) {
+        val f = java.io.File(c.filesDir, "last-crash.txt"); file = f
+        ver = runCatching { c.packageManager.getPackageInfo(c.packageName, 0).versionName }.getOrNull() ?: ""
+        val prev = Thread.getDefaultUncaughtExceptionHandler()
+        if (prev is Handler) return
+        Thread.setDefaultUncaughtExceptionHandler(Handler(f, prev))
+    }
+    private class Handler(val f: java.io.File, val prev: Thread.UncaughtExceptionHandler?) : Thread.UncaughtExceptionHandler {
+        override fun uncaughtException(t: Thread, e: Throwable) {
+            runCatching {
+                val time = android.text.format.DateFormat.format("dd.MM.yyyy HH:mm:ss", System.currentTimeMillis())
+                f.writeText("הבית שלי $ver · $time\n" + android.util.Log.getStackTraceString(e))
+            }
+            prev?.uncaughtException(t, e)
+        }
+    }
+    fun text(): String? = file?.takeIf { it.exists() }?.readText()
+    fun clear() { file?.delete() }
+}

@@ -358,11 +358,14 @@ suspend fun PointerInputScope.dragGestures() {
             val from = when (val sl = onIcon.slot) { is Slot.P -> PickTarget.Fav(sl.mode, sl.page); Slot.D -> PickTarget.Dock; else -> null }
             MenuState.ctx = MenuCtx(onIcon.key, from); Ui.menuFor = onIcon.key
             // still holding: moving the finger turns it into a drag (like Samsung)
+            // the page and the pager must not take this finger meanwhile (they used to flip the page / open the drawer)
             var startDrag = false
             while (true) {
-                val ch = awaitPointerEvent(PointerEventPass.Initial).changes.firstOrNull { it.id == down.id } ?: break
-                if (!ch.pressed) { ch.consume(); break }
-                if ((ch.position - down.position).getDistance() > slop * 2.5f) { startDrag = true; break }
+                val ev = awaitPointerEvent(PointerEventPass.Initial)
+                ev.changes.forEach { it.consume() }
+                val ch = ev.changes.firstOrNull { it.id == down.id } ?: break
+                if (!ch.pressed) break
+                if ((ch.position - down.position).getDistance() > slop * 2f) { startDrag = true; break }
             }
             if (!startDrag) return@awaitEachGesture
             Ui.menuFor = null

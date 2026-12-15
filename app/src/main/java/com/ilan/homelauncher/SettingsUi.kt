@@ -230,6 +230,20 @@ fun SettingsScreen() {
                     Pill("שחזור מקובץ", Modifier.weight(1f)) { importFile.launch(arrayOf("application/json", "text/plain", "*/*")) }
                 }
             }
+            CrashLog.text()?.let { log ->
+                SectionTitle("קריסה אחרונה")
+                Box2 {
+                    val cbC = androidx.compose.ui.platform.LocalClipboardManager.current
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text(log.lineSequence().take(3).joinToString("\n"), color = Soft, fontSize = 12.sp, maxLines = 3)
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Pill("העתקה (לשלוח לClaude)", Modifier.weight(1f), bg = Accent) { cbC.setText(androidx.compose.ui.text.AnnotatedString(log)); Apps.toast(c, "הועתק") }
+                            Pill("ניקוי") { CrashLog.clear(); Apps.toast(c, "נוקה") }
+                        }
+                    }
+                }
+            }
+
             SectionTitle("שחזור סידור קודם")
             Box2 {
                 var showAll by remember { mutableStateOf(false) }
