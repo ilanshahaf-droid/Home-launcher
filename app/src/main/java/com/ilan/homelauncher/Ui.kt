@@ -318,7 +318,7 @@ fun AppMenu() {
             val shape = RoundedCornerShape(30.dp)
             Column(Modifier
                 .align(if (below) androidx.compose.ui.AbsoluteAlignment.TopLeft else androidx.compose.ui.AbsoluteAlignment.BottomLeft)
-                .then(if (below) Modifier.padding(top = iconBottom - 18.dp) else Modifier.padding(bottom = screenH - iconTop - 6.dp))
+                .then(if (below) Modifier.padding(top = (iconBottom - 18.dp).coerceAtLeast(0.dp)) else Modifier.padding(bottom = (screenH - iconTop - 6.dp).coerceAtLeast(0.dp)))
                 .absoluteOffset(x = x)
                 .width(w).heightIn(max = screenH * 0.62f)
                 .shadow(16.dp, shape).clip(shape)
@@ -352,6 +352,12 @@ fun AppMenu() {
                             Text((s.shortLabel ?: s.longLabel ?: "").toString(), color = ink, fontSize = 17.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
                     }
+                }
+                if (sub == 0 && Look.lockLayout && !isFolder) androidx.compose.foundation.layout.Row(Modifier.fillMaxWidth()
+                    .clickable { Look.lockLayout = false; Look.save(); Apps.toast(c, "הסידור פתוח – לחיצה ארוכה וגרירה מזיזה סמלים") }
+                    .padding(horizontal = 20.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text("🔒", fontSize = 15.sp); Spacer(Modifier.width(10.dp))
+                    Text("הסידור נעול, אי אפשר לגרור · הקש לביטול", color = ink.copy(alpha = 0.7f), fontSize = 13.sp)
                 }
                 if (sub == 0) {
                     // bottom strip with outline buttons

@@ -349,9 +349,15 @@ suspend fun PointerInputScope.dragGestures() {
             return@awaitEachGesture
         }
         if (Look.haptics) Drag.haptic?.performHapticFeedback(HapticFeedbackType.LongPress)
-        if (Look.lockLayout && onIcon.slot != Slot.W) {   // layout locked: just the app menu
+        if (Look.lockLayout && onIcon.slot != Slot.W) {   // layout locked: just the app menu (the menu says it is locked)
             val from = when (val sl = onIcon.slot) { is Slot.P -> PickTarget.Fav(sl.mode, sl.page); Slot.D -> PickTarget.Dock; else -> null }
             MenuState.ctx = MenuCtx(onIcon.key, from); Ui.menuFor = onIcon.key
+            // the rest of this touch stays here, so it doesn't flip the page or open the drawer behind the menu
+            while (true) {
+                val ev = awaitPointerEvent(PointerEventPass.Initial)
+                ev.changes.forEach { it.consume() }
+                if (ev.changes.none { it.pressed }) break
+            }
             return@awaitEachGesture
         }
         if (onIcon.slot != Slot.W) {
