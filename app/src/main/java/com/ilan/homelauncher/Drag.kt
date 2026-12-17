@@ -139,8 +139,10 @@ object Drag {
         mode = Store.mode()
         val pages = Store.pagesOf(mode)
         pagesBefore = pages.size
-        work = pages.mapIndexed { i, p -> i to p.apps.filter { Store.isGap(it) || Apps.tile(it) != null } }.toMap()
-        dock = Store.dock.filter { Apps.tile(it) != null }
+        // everything is kept, also icons that can't be shown right now (an app being updated, the list still loading);
+        // they used to be dropped here and were then lost for good when the drag was saved
+        work = pages.mapIndexed { i, p -> i to p.apps }.toMap()
+        dock = Store.dock
         active = true
         if (source == Slot.W) { Ui.drawerQuery = ""; Ui.screen = Screen.HOME }
     }
@@ -320,8 +322,8 @@ object Drag {
         }
         // save
         val pages = Store.pagesOf(mode)
-        work.forEach { (i, l) -> if (i < pages.size && pages[i].apps.filter { Store.isGap(it) || Apps.tile(it) != null } != l) Store.setApps(mode, i, l) }
-        if (Store.dock.filter { Apps.tile(it) != null } != dock) Store.updateDock(dock)
+        work.forEach { (i, l) -> if (i < pages.size && pages[i].apps != l) Store.setApps(mode, i, l) }
+        if (Store.dock != dock) Store.updateDock(dock)
         // pages added while dragging that stayed empty go away
         for (i in Store.pagesOf(mode).size - 1 downTo pagesBefore) {
             val pg = Store.pagesOf(mode).getOrNull(i) ?: continue

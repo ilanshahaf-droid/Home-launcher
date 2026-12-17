@@ -39,7 +39,8 @@ object Ui {
     var resizing by mutableIntStateOf(0)             // widget id whose resize handles are shown (0 = none)
     var searchFocus by mutableIntStateOf(0)          // bumps to open the drawer with the keyboard up
     var notifFor by mutableStateOf<String?>(null)
-    var touchWidget by mutableStateOf(false)         // a finger is on a widget: the page leaves the scrolling to it    // icon whose latest notification is shown
+    var touchWidget by mutableStateOf(false)
+    var undo by mutableStateOf<Pair<String, String>?>(null)   // (message, layout before) – a few seconds to take it back         // a finger is on a widget: the page leaves the scrolling to it    // icon whose latest notification is shown
 
     fun home() { screen = Screen.HOME; pick = null; menuFor = null; drawerQuery = "" }
 }

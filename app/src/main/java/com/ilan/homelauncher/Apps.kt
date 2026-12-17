@@ -127,7 +127,7 @@ object Apps {
             val inst = findInstalledWeb(app, entries)
             writeCachedList(app, entries)
             main.post {
-                all = entries; installedFor = inst; seedDefaults(app); useInstalledWebApps()
+                all = entries; installedFor = inst; seedDefaults(app); fixMovedApps(); useInstalledWebApps()
                 if (added != null && Look.autoAdd) autoAdd(added)
             }
         }.start()
@@ -270,6 +270,19 @@ object Apps {
         return info
     }
 
+    /** An app whose start screen got a new name in an update is still the same app (matched by its package) */
+    private fun samePackage(key: String): AppEntry? {
+        if (!key.startsWith("app:")) return null
+        val pkg = key.removePrefix("app:").substringBefore("/")
+        return all.filter { it.pkg == pkg }.singleOrNull()
+    }
+    /** Stored keys of apps whose start screen changed are updated to the new one */
+    private fun fixMovedApps() {
+        Store.allKeys().filter { it.startsWith("app:") && all.none { a -> a.key == it } }.forEach { k ->
+            samePackage(k)?.let { Store.replaceKey(k, it.key) }
+        }
+    }
+
     fun tile(key: String): Tile? = when {
         key.startsWith("w1:") -> Tile(key, key.substringAfter("|", "ווידג'ט"), null, Color(0xFF334155), false,
             cell = key.removePrefix("w1:").substringBefore("|").toIntOrNull() ?: 0)
@@ -278,7 +291,7 @@ object Apps {
         key.startsWith("sc:") -> shortcut(key)?.let { Tile(key, (it.shortLabel ?: it.longLabel ?: "").toString(), it.`package`, Color(0xFF334155), false) }
         key.startsWith("folder:") -> Store.folder(key)?.let { Tile(key, it.name, null, Color(folderColors[it.color.coerceIn(0, folderColors.size - 1)]), false, folder = it) }
         key.startsWith("web:") -> webByKey[key]?.let { Tile(key, it.name, null, Color(it.color), true, it.icon) }
-        else -> all.firstOrNull { it.key == key }?.let { Tile(key, it.label, it.pkg, Color(0xFF334155), false) }
+        else -> (all.firstOrNull { it.key == key } ?: samePackage(key))?.let { Tile(key, it.label, it.pkg, Color(0xFF334155), false) }
     }
 
     /** Blocking icon load (call from a background coroutine) */

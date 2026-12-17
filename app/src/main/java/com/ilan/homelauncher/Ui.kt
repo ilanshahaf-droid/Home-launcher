@@ -32,6 +32,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
@@ -133,6 +134,7 @@ fun Root(act: MainActivity) {
             if (Ui.openFolder != null) FolderDialog()
             if (Ui.menuFor != null) AppMenu()
             if (Ui.notifFor != null) NotifPopup()
+            UndoBar()
         }
         }
     }
@@ -296,8 +298,8 @@ fun AppMenu() {
     else if (from is PickTarget.Fav) acts += Act("▣", "תיקייה", { sub = 1 }, true)
     if (pkg != null && !isFolder && Apps.canUninstall(c, pkg)) acts += Act("🗑", "הסרה", { Apps.uninstall(c, pkg) })
     when {
-        from is PickTarget.Fav -> acts += Act("⊖", "מחיקה", { Store.removeFav(from.m, from.page, key) })
-        from is PickTarget.Dock -> acts += Act("⊖", "מחיקה", { Store.updateDock(Store.dock - key) })
+        from is PickTarget.Fav -> acts += Act("⊖", "מחיקה", { val b = Store.toJson().toString(); Store.removeFav(from.m, from.page, key); Ui.undo = "\"${t.label}\" הוסר מהמסך" to b })
+        from is PickTarget.Dock -> acts += Act("⊖", "מחיקה", { val b = Store.toJson().toString(); Store.updateDock(Store.dock - key); Ui.undo = "\"${t.label}\" הוסר מהסרגל" to b })
     }
     if (pkg != null && !isFolder) acts += Act("ⓘ", "פרטים", { Apps.info(c, pkg) })
     val more = emptyList<Pair<String, () -> Unit>>()
@@ -424,6 +426,22 @@ fun NotifPopup() {
             NotifCard(n) { close(); Notifs.open(n, c) }
             val count = Badges.of(key)
             if (count > 1) Text("ועוד ${count - 1} התראות", color = Soft, fontSize = 12.sp, modifier = Modifier.padding(start = 4.dp, top = 6.dp))
+        }
+    }
+}
+
+/** "Removed · undo" for a few seconds after an icon is deleted from the screen */
+@Composable
+fun UndoBar() {
+    val u = Ui.undo ?: return
+    androidx.compose.runtime.LaunchedEffect(u) { kotlinx.coroutines.delay(6000); if (Ui.undo == u) Ui.undo = null }
+    Box(Modifier.fillMaxSize().navigationBarsPadding().padding(bottom = 120.dp), contentAlignment = Alignment.BottomCenter) {
+        androidx.compose.foundation.layout.Row(Modifier.padding(horizontal = 20.dp).clip(RoundedCornerShape(18.dp)).background(Color(0xF0222A3A))
+            .padding(start = 18.dp, end = 6.dp, top = 6.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(u.first, color = Color.White, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+            Spacer(Modifier.width(12.dp))
+            Box(Modifier.clip(RoundedCornerShape(14.dp)).clickable { Store.restore(u.second); Ui.undo = null }
+                .padding(horizontal = 14.dp, vertical = 8.dp)) { Text("↶ ביטול", color = Look.accentColor, fontSize = 14.sp, fontWeight = FontWeight.Bold) }
         }
     }
 }
