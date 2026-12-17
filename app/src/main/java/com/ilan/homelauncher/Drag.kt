@@ -119,8 +119,12 @@ object Drag {
 
     private fun buzz(t: HapticFeedbackType = HapticFeedbackType.TextHandleMove) { if (Look.haptics) haptic?.performHapticFeedback(t) }
 
+    // the layout as it was when the drag started: each new spot is worked out from it,
+    // so hovering over many cells on the way doesn't leave a trail of empty cells and moved icons
+    private var baseWork = mapOf<Int, List<String>>()
+    private var baseDock = listOf<String>()
     private fun propose(sig: String, act: () -> Unit) {
-        if (sig != pendingSig) { pendingSig = sig; pendingAt = System.currentTimeMillis(); pendingAct = act }
+        if (sig != pendingSig) { pendingSig = sig; pendingAt = System.currentTimeMillis(); pendingAct = { work = baseWork; dock = baseDock; act() } }
     }
     private fun clearPending() { pendingSig = ""; pendingAct = null }
     /** Called every ~50ms while dragging */
@@ -143,6 +147,7 @@ object Drag {
         // they used to be dropped here and were then lost for good when the drag was saved
         work = pages.mapIndexed { i, p -> i to p.apps }.toMap()
         dock = Store.dock
+        baseWork = work; baseDock = dock
         active = true
         if (source == Slot.W) { Ui.drawerQuery = ""; Ui.screen = Screen.HOME }
     }
@@ -234,8 +239,9 @@ object Drag {
                     val l = (work[page] ?: emptyList()).toMutableList()
                     l[idx] = k
                     if (!Store.isGap(target)) {
+                        // the icon that was there takes the dragged one's old cell when it was on this page;
+                        // otherwise it stays on this page (first empty cell, or the end) – never sent to another page
                         if (from != null && from.first == page) l[from.second] = target
-                        else if (from != null) work = work + (from.first to work[from.first]!!.toMutableList().also { it[from.second] = target })
                         else { val g = l.indexOfFirst { Store.isGap(it) }; if (g >= 0) l[g] = target else l += target }
                     }
                     work = work + (page to l); buzz()
