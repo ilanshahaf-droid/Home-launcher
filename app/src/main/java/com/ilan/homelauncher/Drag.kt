@@ -208,9 +208,9 @@ object Drag {
     private fun hoverPage(k: String, finger: Offset) {
         val page = currentPage()
         val list = work[page] ?: emptyList()
-        // an empty cell after the last icon (e.g. the end of the bottom row): the icon goes exactly there
+        // an empty cell – between icons or after the last one: the icon goes exactly there
         val cell = cellAt(page, list, finger)
-        if (cell != null && cell >= list.size) {
+        if (cell != null && (cell >= list.size || Store.isGap(list[cell]))) {
             propose("pcell$page:$cell") {
                 takeOut(k)
                 val l = (work[page] ?: emptyList()).toMutableList()
@@ -345,7 +345,7 @@ object Drag {
 /** The single gesture loop that runs above everything (installed on the root) */
 suspend fun PointerInputScope.dragGestures() {
     val slop = viewConfiguration.touchSlop
-    val edgePx = 26.dp.toPx()
+    val edgePx = 14.dp.toPx()   // only the very edge turns the page (the outer column of icons must stay reachable)
     awaitEachGesture {
         val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
         val onIcon = Drag.hit(down.position)

@@ -150,11 +150,11 @@ fun HomeScreen(act: MainActivity) {
             val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
             LaunchedEffect(Drag.edge) {
                 if (Drag.edge != 0) {
-                    delay(450)
+                    delay(700)
                     while (Drag.edge != 0 && Drag.key != null) {
                         val t = Drag.edgeTarget(rtl) ?: break
                         ps.animateScrollToPage(t)
-                        delay(750)
+                        delay(1000)
                     }
                 }
             }
