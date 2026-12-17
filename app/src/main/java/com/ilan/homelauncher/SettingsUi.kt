@@ -26,6 +26,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
@@ -108,9 +109,15 @@ fun SettingsScreen() {
         }.onFailure { Apps.toast(c, "הקובץ לא תקין") }
     }
 
+    var cat by remember { mutableStateOf(0) }       // 0 = the list of topics
+    androidx.activity.compose.BackHandler(enabled = cat != 0) { cat = 0 }
     Column(Modifier.fillMaxSize().background(GlassStrong).statusBarsPadding().navigationBarsPadding().imePadding()) {
         Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text("הגדרות · הבית שלי", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f).padding(start = 6.dp))
+            if (cat != 0) Box(Modifier.size(40.dp).clip(CircleShape).clickable { cat = 0 }, contentAlignment = Alignment.Center) {
+                Text("→", color = Color.White, fontSize = 22.sp)
+            }
+            Text(if (cat == 0) "הגדרות · הבית שלי" else SettingsCats.first { it.id == cat }.let { it.icon + "  " + it.title },
+                color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f).padding(start = 6.dp))
             Pill("💾 שמירה", bg = Look.accentColor) {
                 val ok = Store.saveNow() && Look.saveNow()
                 Apps.toast(c, if (ok) "השינויים נשמרו ✓" else "השמירה נכשלה – נסה שוב"); if (ok) Ui.home()
@@ -119,29 +126,32 @@ fun SettingsScreen() {
             RoundBtn(Icons.Default.Close, "סגירה") { Store.saveNow(); Ui.home() }
         }
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 14.dp)) {
+            when (cat) {
+                0 -> {
+                    // the main list: one row per topic
+                    Spacer(Modifier.height(4.dp))
+                    SettingsCats.forEach { cc ->
+                        if (cc.id == 8 && CrashLog.text() == null) return@forEach
+                        Row(Modifier.fillMaxWidth().padding(vertical = 4.dp).clip(RoundedCornerShape(18.dp)).background(Color(0x14FFFFFF))
+                            .clickable { if (cc.id == 2) Ui.screen = Screen.DESIGN else cat = cc.id }.padding(horizontal = 14.dp, vertical = 14.dp),
+                            verticalAlignment = Alignment.CenterVertically) {
+                            Box(Modifier.size(42.dp).clip(CircleShape).background(Color(cc.color)), contentAlignment = Alignment.Center) { Text(cc.icon, fontSize = 20.sp) }
+                            Spacer(Modifier.width(14.dp))
+                            Column(Modifier.weight(1f)) {
+                                Text(cc.title, color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+                                Text(cc.sub, color = Soft, fontSize = 12.sp, maxLines = 2)
+                            }
+                            Text("‹", color = Soft, fontSize = 22.sp)
+                        }
+                    }
+                }
+                1 -> {
             Box2 {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text("כדי שכפתור הבית יפתח את \"הבית שלי\", בחר בו כאפליקציית דף הבית.", color = Color.White, fontSize = 14.sp)
                     Pill("בחירת אפליקציית דף הבית", bg = Accent) {
                         runCatching { c.startActivity(Intent(Settings.ACTION_HOME_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
                             .onFailure { runCatching { c.startActivity(Intent(Settings.ACTION_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) } }
-                    }
-                }
-            }
-
-            Pill("🎨  עיצוב – גופן, גודל טקסט וסמלים, רקע, כרטיסים, צבעים ומה מוצג", Modifier.fillMaxWidth().padding(top = 8.dp),
-                bg = Color(0x554F46E5)) { Ui.screen = Screen.DESIGN }
-
-            SectionTitle("מצב עבודה / בית")
-            Box2 {
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    ToggleRow("מעבר אוטומטי לפי הלו״ז", "בשעות שלמטה המסך עובר למצב עבודה", Store.auto) { Store.changeAuto(it) }
-                    Store.rules.forEachIndexed { i, r -> RuleRow(i, r) }
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Pill("＋ שעות עבודה", Modifier.weight(1f)) {
-                            Store.updateRules(Store.rules + Rule(Calendar.SUNDAY, 9 * 60, 14 * 60, "עבודה"))
-                        }
-                        Pill("איפוס ללו״ז שלי", Modifier.weight(1f)) { Store.updateRules(Store.defaultRules) }
                     }
                 }
             }
@@ -177,6 +187,24 @@ fun SettingsScreen() {
                 }
             }
 
+                }
+                3 -> {
+            SectionTitle("מצב עבודה / בית")
+            Box2 {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    ToggleRow("מעבר אוטומטי לפי הלו״ז", "בשעות שלמטה המסך עובר למצב עבודה", Store.auto) { Store.changeAuto(it) }
+                    Store.rules.forEachIndexed { i, r -> RuleRow(i, r) }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Pill("＋ שעות עבודה", Modifier.weight(1f)) {
+                            Store.updateRules(Store.rules + Rule(Calendar.SUNDAY, 9 * 60, 14 * 60, "עבודה"))
+                        }
+                        Pill("איפוס ללו״ז שלי", Modifier.weight(1f)) { Store.updateRules(Store.defaultRules) }
+                    }
+                }
+            }
+
+                }
+                4 -> {
             SectionTitle("מחוות")
             Box2 {
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -192,6 +220,8 @@ fun SettingsScreen() {
                 }
             }
 
+                }
+                5 -> {
             SectionTitle("אפליקציות מוסתרות")
             Box2 {
                 Column {
@@ -205,6 +235,8 @@ fun SettingsScreen() {
                 }
             }
 
+                }
+                6 -> {
             SectionTitle("עדכונים לאפליקציות שלי")
             Box2 {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -223,6 +255,8 @@ fun SettingsScreen() {
                 }
             }
 
+                }
+                7 -> {
             SectionTitle("גיבוי הסידור")
             Box2 {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -230,20 +264,6 @@ fun SettingsScreen() {
                     Pill("שחזור מקובץ", Modifier.weight(1f)) { importFile.launch(arrayOf("application/json", "text/plain", "*/*")) }
                 }
             }
-            CrashLog.text()?.let { log ->
-                SectionTitle("קריסה אחרונה")
-                Box2 {
-                    val cbC = androidx.compose.ui.platform.LocalClipboardManager.current
-                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text(log.lineSequence().take(3).joinToString("\n"), color = Soft, fontSize = 12.sp, maxLines = 3)
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Pill("העתקה (לשלוח לClaude)", Modifier.weight(1f), bg = Accent) { cbC.setText(androidx.compose.ui.text.AnnotatedString(log)); Apps.toast(c, "הועתק") }
-                            Pill("ניקוי") { CrashLog.clear(); Apps.toast(c, "נוקה") }
-                        }
-                    }
-                }
-            }
-
             SectionTitle("שחזור סידור קודם")
             Box2 {
                 var showAll by remember { mutableStateOf(false) }
@@ -308,6 +328,25 @@ fun SettingsScreen() {
                             askRestore = null; Apps.toast(c, "שוחזר ✓")
                         }) { Text("שחזור") } },
                         dismissButton = { androidx.compose.material3.TextButton(onClick = { askRestore = null }) { Text("ביטול") } })
+                }
+            }
+
+                }
+                8 -> {
+            CrashLog.text()?.let { log ->
+                SectionTitle("קריסה אחרונה")
+                Box2 {
+                    val cbC = androidx.compose.ui.platform.LocalClipboardManager.current
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text(log.lineSequence().take(3).joinToString("\n"), color = Soft, fontSize = 12.sp, maxLines = 3)
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Pill("העתקה (לשלוח לClaude)", Modifier.weight(1f), bg = Accent) { cbC.setText(androidx.compose.ui.text.AnnotatedString(log)); Apps.toast(c, "הועתק") }
+                            Pill("ניקוי") { CrashLog.clear(); Apps.toast(c, "נוקה") }
+                        }
+                    }
+                }
+            }
+
                 }
             }
 
@@ -418,3 +457,16 @@ fun WidgetPicker(act: MainActivity) {
         }
     }
 }
+
+/** The topics of the settings screen */
+class SettingsCat(val id: Int, val icon: String, val title: String, val sub: String, val color: Long)
+val SettingsCats = listOf(
+    SettingsCat(1, "🏠", "דף הבית ותצוגה", "אפליקציית דף הבית, שטח פנוי בדף, פס הניווט, אפליקציות בשורה, הלו״ז", 0xFF3B5BDB),
+    SettingsCat(2, "🎨", "עיצוב", "גופן, גודל טקסט וסמלים, רקע, כרטיסים, תיקיות, צבעים", 0xFF7048E8),
+    SettingsCat(3, "💼", "מצב עבודה / בית", "מעבר אוטומטי לפי שעות העבודה", 0xFFE8590C),
+    SettingsCat(4, "👆", "מחוות", "החלקות, הקשה כפולה, צביטה, תצוגת התראות, הצעות", 0xFF0CA678),
+    SettingsCat(5, "🙈", "אפליקציות מוסתרות", "מה לא מופיע במגירה", 0xFF495057),
+    SettingsCat(6, "⬇️", "עדכונים", "גרסאות חדשות של האפליקציות שלי", 0xFF1C7ED6),
+    SettingsCat(7, "💾", "גיבוי ושחזור", "קובץ, ענן, חזרה לסידור קודם", 0xFF2F9E44),
+    SettingsCat(8, "⚠️", "קריסה אחרונה", "פרטי התקלה לשליחה", 0xFFC92A2A),
+)
