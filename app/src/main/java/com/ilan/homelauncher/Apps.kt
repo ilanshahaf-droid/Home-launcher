@@ -88,8 +88,24 @@ object Apps {
 
     // ---- start-up cache: the app list and icons from last time, so the home screen is full at once ----
     private fun listFile(c: Context) = java.io.File(c.filesDir, "apps.json")
+    // the file name carries the app's last-update time, so an updated app never shows an old (or blank) saved icon
+    private val updatedAt = ConcurrentHashMap<String, Long>()
+    private fun lastUpdate(c: Context, key: String): Long {
+        val pkg = key.removePrefix("app:").substringBefore("/")
+        return updatedAt.getOrPut(pkg) { runCatching { c.packageManager.getPackageInfo(pkg, 0).lastUpdateTime }.getOrDefault(0L) }
+    }
     private fun iconFile(c: Context, key: String) =
-        java.io.File(java.io.File(c.cacheDir, "icons").apply { mkdirs() }, "${Look.shape}_" + Integer.toHexString(key.hashCode()) + ".png")
+        java.io.File(java.io.File(c.cacheDir, "icons").apply { mkdirs() },
+            "${Look.shape}_" + Integer.toHexString(key.hashCode()) + "_" + lastUpdate(c, key) + ".png")
+
+    /** An icon that came out empty (all see-through) – e.g. drawn while the app was being updated */
+    private fun blank(b: android.graphics.Bitmap): Boolean {
+        val w = b.width; val h = b.height
+        if (w < 4 || h < 4) return true
+        var seen = 0
+        for (y in 1 until 8) for (x in 1 until 8) if (android.graphics.Color.alpha(b.getPixel(x * w / 8, y * h / 8)) > 24) seen++
+        return seen < 4
+    }
 
     private fun readCachedList(c: Context): List<AppEntry> = runCatching {
         val a = org.json.JSONArray(listFile(c).readText())
@@ -103,6 +119,7 @@ object Apps {
     }
 
     private fun dropIcons(c: Context?, pkg: String) {
+        updatedAt.remove(pkg)
         icons.keys.filter { it.startsWith("app:$pkg/") }.forEach { k ->
             icons.remove(k); c?.let { cc -> java.io.File(cc.cacheDir, "icons").listFiles()?.forEach { f ->
                 if (f.name.endsWith(Integer.toHexString(k.hashCode()) + ".png")) f.delete() } }
@@ -322,13 +339,19 @@ object Apps {
         }
         // saved from last time (fast at start-up)
         val f = iconFile(c, key)
-        if (key.startsWith("app:") && f.exists()) runCatching { android.graphics.BitmapFactory.decodeFile(f.path)?.asImageBitmap() }
-            .getOrNull()?.let { icons[key] = it; return it }
-        val info = infos[key] ?: return null
+        if (key.startsWith("app:") && f.exists()) {
+            val b = runCatching { android.graphics.BitmapFactory.decodeFile(f.path) }.getOrNull()
+            if (b != null && !blank(b)) return b.asImageBitmap().also { icons[key] = it }
+            f.delete()
+        }
+        // the app's own icon (also when its start screen got a new name in an update)
+        val pkg = key.removePrefix("app:").substringBefore("/")
+        val info = infos[key] ?: infos.entries.firstOrNull { it.key.startsWith("app:$pkg/") }?.value ?: return null
         return runCatching {
             val px = (56 * c.resources.displayMetrics.density).toInt()
-            val b = bmp(info.getIcon(c.resources.displayMetrics.densityDpi), px)
-            runCatching { f.outputStream().use { b.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it) } }
+            var b = bmp(info.getIcon(c.resources.displayMetrics.densityDpi), px)
+            if (blank(b)) b = bmp(info.applicationInfo.loadIcon(c.packageManager), px)
+            if (!blank(b)) runCatching { f.outputStream().use { b.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it) } }
             b.asImageBitmap()
         }.getOrNull()?.also { icons[key] = it }
     }
