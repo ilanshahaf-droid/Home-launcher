@@ -147,10 +147,8 @@ fun FolderDialog() {
             if (apps.isEmpty()) Text("התיקייה ריקה · ⋯ ← הוספה", color = Soft, fontSize = 14.sp,
                 modifier = Modifier.fillMaxWidth().padding(vertical = 24.dp), textAlign = TextAlign.Center)
             val cell: @Composable (String, Modifier) -> Unit = { k, m ->
-                Box(m.clip(RoundedCornerShape(16.dp))
-                    .background(if (sel == k) Look.accentColor.copy(alpha = 0.3f) else Color.Transparent)
-                    .combinedClickable(onClick = { if (sel != null) sel = null else { close(); Apps.open(c, k) } },
-                        onLongClick = { sel = if (sel == k) null else k }),
+                Box(m.clip(RoundedCornerShape(16.dp)).dragSlot(Slot.F(key), k)
+                    .clickable { close(); Apps.open(c, k) },
                     contentAlignment = Alignment.Center) {
                     AppIcon(k, size = 54.dp, label = true, interactive = false)
                 }
@@ -180,34 +178,13 @@ fun FolderDialog() {
                 apps.chunked(Look.folderCols).forEach { row ->
                     Row(Modifier.fillMaxWidth()) {
                         row.forEach { k ->
-                            Box(Modifier.weight(1f).clip(RoundedCornerShape(16.dp))
-                                .background(if (sel == k) Look.accentColor.copy(alpha = 0.3f) else Color.Transparent)
-                                .combinedClickable(onClick = { if (sel != null) sel = null else { close(); Apps.open(c, k) } },
-                                    onLongClick = { sel = if (sel == k) null else k }),
-                                contentAlignment = Alignment.Center) {
-                                AppIcon(k, size = 54.dp, label = true, interactive = false)
-                            }
+                            cell(k, Modifier.weight(1f))
                         }
                         repeat(Look.folderCols - row.size) { Spacer(Modifier.weight(1f)) }
                     }
                 }
             }
-            val s = sel
-            AnimatedVisibility(s != null) {
-                Row(Modifier.padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Pill("הוצאה לדף", Modifier.weight(1f), bg = Color(0x26FFFFFF)) {
-                        if (s != null) {
-                            val m = Store.mode()
-                            val page = Store.find(m, key)?.first ?: 0
-                            Store.removeFromFolder(key, s); Store.addFav(m, page, s); sel = null
-                            if (Store.folder(key)?.apps.isNullOrEmpty()) { Store.ungroup(m, key); close() }
-                        }
-                    }
-                    Pill("הסרה מהתיקייה", Modifier.weight(1f), bg = Color(0x40DC2626)) {
-                        if (s != null) { Store.removeFromFolder(key, s); sel = null }
-                    }
-                }
-            }
+            // long press on an app: its regular menu; holding and moving drags it out of the folder
         }
     }
 }

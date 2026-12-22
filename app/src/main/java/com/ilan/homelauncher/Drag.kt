@@ -62,6 +62,7 @@ sealed class Slot {
     data class P(val mode: Mode, val page: Int) : Slot()   // a page of the home screen
     data object D : Slot()                                 // the dock
     data object W : Slot()                                 // the all-apps drawer
+    data class F(val folder: String) : Slot()              // inside an open folder
 }
 
 /**
@@ -103,6 +104,7 @@ object Drag {
         is Slot.P -> "p" + slot.mode.key + slot.page + "|" + key
         Slot.D -> "d|$key"
         Slot.W -> "w|$key"
+        is Slot.F -> "f" + slot.folder + "|" + key
     }
 
     /** The list to draw while dragging (null = draw the saved one) */
@@ -112,7 +114,8 @@ object Drag {
 
     private fun usable(slot: Slot) = when (slot) {
         Slot.W -> Ui.screen == Screen.DRAWER && Ui.pick == null && DrawerMotion.pos <= 0.001f
-        else -> Ui.screen == Screen.HOME && DrawerMotion.pos >= 0.999f && !Ui.homeMenu
+        is Slot.F -> Ui.screen == Screen.HOME && Ui.openFolder == slot.folder
+        else -> Ui.screen == Screen.HOME && DrawerMotion.pos >= 0.999f && !Ui.homeMenu && Ui.openFolder == null
     }
 
     fun hit(p: Offset): Entry? = if (Ui.menuFor != null) null else icons.values.firstOrNull { !Store.isGap(it.key) && it.rect.contains(p) && usable(it.slot) }
@@ -136,7 +139,7 @@ object Drag {
     fun begin(e: Entry, finger: Offset) {
         key = e.key; source = e.slot; pos = finger; start = finger; moved = false
         overRemove = false; edge = 0; mergeKey = null; clearPending()
-        if (e.slot != Slot.W) activate()
+        if (e.slot != Slot.W && e.slot !is Slot.F) activate()
     }
 
     private fun activate() {
@@ -150,6 +153,7 @@ object Drag {
         baseWork = work; baseDock = dock
         active = true
         if (source == Slot.W) { Ui.drawerQuery = ""; Ui.screen = Screen.HOME }
+        if (source is Slot.F) Ui.openFolder = null          // dragging out of a folder: the folder closes, the page shows
     }
 
     fun move(finger: Offset, slop: Float, edgePx: Float) {
@@ -304,12 +308,14 @@ object Drag {
         if (k == null) return reset()
         if (!moved) {
             // a long press without moving: the app menu
-            val from = when (val s = source) { is Slot.P -> PickTarget.Fav(s.mode, s.page); Slot.D -> PickTarget.Dock; else -> null }
+            val from = when (val s = source) { is Slot.P -> PickTarget.Fav(s.mode, s.page); Slot.D -> PickTarget.Dock; is Slot.F -> PickTarget.InFolder(s.folder); else -> null }
             reset(); MenuState.ctx = MenuCtx(k, from); Ui.menuFor = k; return
         }
         if (!active) return reset()
         pendingAct?.let { clearPending(); it() }   // a reorder that was about to happen
         val m = mergeKey
+        val fromFolder = (source as? Slot.F)?.folder
+        if (fromFolder != null && m == fromFolder) { reset(); return }   // dropped back on its own folder: nothing changes
         if (m != null && !overRemove) {
             takeOut(k)
             if (m.startsWith("folder:")) Store.addToFolder(m, k)
@@ -330,6 +336,7 @@ object Drag {
         val pages = Store.pagesOf(mode)
         work.forEach { (i, l) -> if (i < pages.size && pages[i].apps != l) Store.setApps(mode, i, l) }
         if (Store.dock != dock) Store.updateDock(dock)
+        if (fromFolder != null) Store.removeFromFolder(fromFolder, k)      // it now lives on the page (or another folder)
         // pages added while dragging that stayed empty go away
         for (i in Store.pagesOf(mode).size - 1 downTo pagesBefore) {
             val pg = Store.pagesOf(mode).getOrNull(i) ?: continue
@@ -351,6 +358,7 @@ suspend fun PointerInputScope.dragGestures() {
         val onIcon = Drag.hit(down.position)
         val onPage = Ui.screen == Screen.HOME && DrawerMotion.pos >= 0.999f && Drag.pagerRect.contains(down.position) && Ui.resizing == 0
         if (onIcon == null && !onPage) return@awaitEachGesture
+        if (onIcon == null && Ui.openFolder != null) return@awaitEachGesture   // an open folder covers the page
         // wait for a long press; any movement or lift first = an ordinary tap / scroll
         val r = withTimeoutOrNull(viewConfiguration.longPressTimeoutMillis) {
             var res = 0
@@ -390,7 +398,7 @@ suspend fun PointerInputScope.dragGestures() {
         }
         if (Look.haptics) Drag.haptic?.performHapticFeedback(HapticFeedbackType.LongPress)
         if (Look.lockLayout && onIcon.slot != Slot.W) {   // layout locked: just the app menu (the menu says it is locked)
-            val from = when (val sl = onIcon.slot) { is Slot.P -> PickTarget.Fav(sl.mode, sl.page); Slot.D -> PickTarget.Dock; else -> null }
+            val from = when (val sl = onIcon.slot) { is Slot.P -> PickTarget.Fav(sl.mode, sl.page); Slot.D -> PickTarget.Dock; is Slot.F -> PickTarget.InFolder(sl.folder); else -> null }
             MenuState.ctx = MenuCtx(onIcon.key, from); Ui.menuFor = onIcon.key
             // the rest of this touch stays here, so it doesn't flip the page or open the drawer behind the menu
             while (true) {
@@ -401,7 +409,7 @@ suspend fun PointerInputScope.dragGestures() {
             return@awaitEachGesture
         }
         if (onIcon.slot != Slot.W) {
-            val from = when (val sl = onIcon.slot) { is Slot.P -> PickTarget.Fav(sl.mode, sl.page); Slot.D -> PickTarget.Dock; else -> null }
+            val from = when (val sl = onIcon.slot) { is Slot.P -> PickTarget.Fav(sl.mode, sl.page); Slot.D -> PickTarget.Dock; is Slot.F -> PickTarget.InFolder(sl.folder); else -> null }
             MenuState.ctx = MenuCtx(onIcon.key, from); Ui.menuFor = onIcon.key
             // still holding: moving the finger turns it into a drag (like Samsung)
             // the page and the pager must not take this finger meanwhile (they used to flip the page / open the drawer)
@@ -451,7 +459,7 @@ fun Modifier.animatePlacement(): Modifier = composed {
 
 /** A grid of icons in one layout, so icons glide between rows too */
 @Composable
-fun IconGrid(keys: List<String>, cols: Int, slot: Slot, iconSize: Dp, label: Boolean, modifier: Modifier = Modifier, extraRowPx: Int = 0) {
+fun IconGrid(keys: List<String>, cols: Int, slot: Slot, iconSize: Dp, label: Boolean, modifier: Modifier = Modifier, extraRowPx: Int = 0, rowPx: Int = 0) {
     val n = cols.coerceAtLeast(1)
     Layout(modifier = modifier, content = {
         keys.forEach { k ->
@@ -475,9 +483,9 @@ fun IconGrid(keys: List<String>, cols: Int, slot: Slot, iconSize: Dp, label: Boo
         val cw = w / n
         val ps = ms.map { it.measure(Constraints(minWidth = cw, maxWidth = cw)) }
         val base = ps.maxOfOrNull { it.height } ?: 0
-        val rowH = base + extraRowPx            // spare page height spread between the rows
+        val rowH = if (rowPx > base) rowPx else base + extraRowPx   // a fixed row height (rows per page), or spare height spread between rows
         val rows = (ps.size + n - 1) / n
-        layout(w, rows * rowH) { ps.forEachIndexed { i, p -> p.placeRelative((i % n) * cw, (i / n) * rowH + extraRowPx / 2) } }
+        layout(w, rows * rowH) { ps.forEachIndexed { i, p -> p.placeRelative((i % n) * cw, (i / n) * rowH + (rowH - base) / 2) } }
     }
 }
 

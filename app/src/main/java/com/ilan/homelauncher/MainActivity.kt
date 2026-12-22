@@ -21,6 +21,7 @@ enum class Screen { HOME, DRAWER, SETTINGS, DESIGN, PICK_WIDGET }
 sealed class PickTarget {
     data class Fav(val m: Mode, val page: Int) : PickTarget()
     data object Dock : PickTarget()
+    data class InFolder(val folder: String) : PickTarget()
     data class Into(val folder: String) : PickTarget()
 }
 

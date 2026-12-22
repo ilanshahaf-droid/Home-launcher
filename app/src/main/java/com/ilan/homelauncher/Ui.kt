@@ -295,10 +295,11 @@ fun AppMenu() {
     data class Act(val icon: String, val label: String, val run: () -> Unit, val keepOpen: Boolean = false)
     val acts = mutableListOf<Act>()
     if (isFolder) acts += Act("✎", "עריכה", { Ui.openFolder = key })
-    else if (from is PickTarget.Fav) acts += Act("▣", "תיקייה", { sub = 1 }, true)
+    else if (from is PickTarget.Fav || from is PickTarget.InFolder) acts += Act("▣", "תיקייה", { sub = 1 }, true)
     if (pkg != null && !isFolder && Apps.canUninstall(c, pkg)) acts += Act("🗑", "הסרה", { Apps.uninstall(c, pkg) })
     when {
         from is PickTarget.Fav -> acts += Act("⊖", "מחיקה", { val b = Store.toJson().toString(); Store.removeFav(from.m, from.page, key); Ui.undo = "\"${t.label}\" הוסר מהמסך" to b })
+        from is PickTarget.InFolder -> acts += Act("⊖", "מחיקה", { val b = Store.toJson().toString(); Store.removeFromFolder(from.folder, key); Ui.undo = "\"${t.label}\" הוסר מהתיקייה" to b })
         from is PickTarget.Dock -> acts += Act("⊖", "מחיקה", { val b = Store.toJson().toString(); Store.updateDock(Store.dock - key); Ui.undo = "\"${t.label}\" הוסר מהסרגל" to b })
     }
     if (pkg != null && !isFolder) acts += Act("ⓘ", "פרטים", { Apps.info(c, pkg) })
@@ -341,6 +342,11 @@ fun AppMenu() {
                             MenuRow("＋", "תיקייה חדשה", ink) { close(); Ui.openFolder = Store.makeFolderAt(from.m, from.page, key) }
                             Store.allApps(from.m).filter { it.startsWith("folder:") }.forEach { fk ->
                                 MenuRow("📁", Store.folder(fk)?.name ?: "", ink) { close(); Store.removeFav(from.m, from.page, key); Store.addToFolder(fk, key) }
+                            }
+                        }
+                        if (from is PickTarget.InFolder) {   // move to another folder
+                            Store.allApps(Store.mode()).filter { it.startsWith("folder:") && it != from.folder }.forEach { fk ->
+                                MenuRow("📁", Store.folder(fk)?.name ?: "", ink) { close(); Store.removeFromFolder(from.folder, key); Store.addToFolder(fk, key) }
                             }
                         }
                     } else sc.forEach { s ->

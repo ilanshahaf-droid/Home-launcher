@@ -176,6 +176,12 @@ fun SettingsScreen() {
                             }
                         }
                     }
+                    Text("שורות בדף", color = Color.White, fontSize = 15.sp)
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        listOf(0, 4, 5, 6, 7).forEach { v ->
+                            Pill(if (v == 0) "אוטו׳" else "$v", Modifier.weight(1f), bg = if (Store.rows == v) Accent else Color(0x33FFFFFF)) { Store.rows = v; Store.save() }
+                        }
+                    }
                     Text("אפליקציות בשורה", color = Color.White, fontSize = 15.sp)
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         for (n in 3..5) Pill("$n", Modifier.weight(1f), bg = if (Store.cols == n) Accent else Color(0x33FFFFFF)) {

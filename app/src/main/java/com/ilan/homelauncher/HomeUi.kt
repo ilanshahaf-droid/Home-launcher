@@ -231,14 +231,16 @@ private fun PageContent(act: MainActivity, mode: Mode, i: Int) {
         val rows = widgetRows(geo)
         val widgetsH = rows.sumOf { r -> r.maxOf { it.h } + 8 }
         val keys = Store.visible(Drag.appsFor(mode, i) ?: page.apps)
-        val n = ((keys.size + Store.cols - 1) / Store.cols).coerceAtLeast(1)
+        val nReal = ((keys.size + Store.cols - 1) / Store.cols).coerceAtLeast(1)
+        val fixedRows = Store.rows > 0
+        val n = if (fixedRows) maxOf(Store.rows, nReal) else nReal      // rows the page is laid out for
         val labelH = if (Look.labels) 4f + 17f * Look.textScale else 0f
-        val perRow = (maxHeight.value - widgetsH - 44f) / n
+        val perRow = (maxHeight.value - widgetsH - 44f) / n   // n = the rows per page when they are set
         val estimate = if (Look.autoFit) (perRow - 12f - labelH).coerceIn(34f, Look.iconSize.toFloat()) else Look.iconSize.toFloat()
         // the estimate is then corrected by measuring: while the content is taller than the page, icons shrink a little more
         val viewH = constraints.maxHeight
         // remembered across swipes, so a page that was already fitted is not measured again while sliding in
-        val sig = "$mode/$i/${keys.size}/$widgetsH/${Look.iconSize}/${Look.textScale}/${Look.labels}/${Store.cols}/$viewH"
+        val sig = "$mode/$i/${keys.size}/${keys.count { !Store.isGap(it) }}/$widgetsH/${Look.iconSize}/${Look.textScale}/${Look.labels}/${Store.cols}/${Store.rows}/$viewH"
         var fix by remember(sig) { mutableFloatStateOf(FitCache.map[sig] ?: 0f) }
         val iconFit = (estimate - fix).coerceAtLeast(34f)
         val dens = LocalDensity.current.density
@@ -251,14 +253,19 @@ private fun PageContent(act: MainActivity, mode: Mode, i: Int) {
             .padding(horizontal = if (Look.cardStyle == 3) 4.dp else 16.dp)) {
             Column(Modifier.onSizeChanged { sz ->
                 // what the page would measure without the fill
-                val used = when (fm) { 1 -> extra * n; 2 -> extra * n; 3 -> extra; else -> 0 }
+                val used = if (fixedRows) 0 else when (fm) { 1 -> extra * nReal; 2 -> extra * nReal; 3 -> extra; else -> 0 }
                 val baseH = sz.height - used
-                if (Look.autoFit && extra == 0) {
-                    // only ever shrinks (from the chosen size), so it settles in a step or two and never pumps up and down
+                if (Look.autoFit && !fixedRows) {   // with set rows the icon size already comes from the row height
                     val over = (baseH - viewH) / dens
-                    if (over > 1f && iconFit > 34f) { fix += (over / n + 0.5f); FitCache.map[sig] = fix }
-                } else if (!Look.autoFit && fix != 0f) fix = 0f
-                if (fm != 0 && keys.isNotEmpty() && !Drag.active) {
+                    // too tall: icons shrink a little; room again (e.g. a row was emptied): they grow back, never past the chosen size
+                    if (over > 1f && iconFit > 34f) { fix += (over / nReal + 0.5f); FitCache.map[sig] = fix }
+                    else if (over < -4f && fix > 0f && !Drag.active) {
+                        val g = minOf(fix, -over / nReal - 1f)
+                        if (g > 0.5f) { fix -= g; FitCache.map[sig] = fix }
+                    }
+                } else if (fix != 0f) fix = 0f
+                if (fixedRows) { if (extra != 0) extra = 0 }
+                else if (fm != 0 && keys.isNotEmpty() && !Drag.active) {
                     val spare = (viewH - baseH - 4 * dens).coerceAtLeast(0f)
                     val want = when (fm) {
                         1 -> (spare / n).toInt().coerceAtMost((60 * dens).toInt())
@@ -270,8 +277,10 @@ private fun PageContent(act: MainActivity, mode: Mode, i: Int) {
             }) {
                 rows.forEach { row -> WidgetRow(row, mode, i) }
                 if (fm == 3 && extra > 0) Spacer(Modifier.height((extra / dens).dp))
-                val grow = if (fm == 2) extra / dens else 0f
-                FavGrid(mode, i, Drag.appsFor(mode, i) ?: page.apps, (iconFit + grow).dp, if (fm == 1) extra else 0)
+                val grow = if (fm == 2 && !fixedRows) extra / dens else 0f
+                // rows per page: each row gets an equal share of the free height
+                val rowPx = if (fixedRows) (((maxHeight.value - widgetsH - 20f) / Store.rows) * dens).toInt().coerceAtLeast(0) else 0
+                FavGrid(mode, i, Drag.appsFor(mode, i) ?: page.apps, (iconFit + grow).dp, if (fm == 1 && !fixedRows) extra else 0, rowPx)
             }
         }
     }
@@ -532,14 +541,14 @@ fun SmallBtn(s: String, onClick: () -> Unit) =
     }
 
 @Composable
-private fun FavGrid(mode: Mode, page: Int, apps: List<String>, icon: androidx.compose.ui.unit.Dp = Look.iconSize.dp, extraRowPx: Int = 0) {
+private fun FavGrid(mode: Mode, page: Int, apps: List<String>, icon: androidx.compose.ui.unit.Dp = Look.iconSize.dp, extraRowPx: Int = 0, rowPx: Int = 0) {
     val keys = Store.visible(apps)
     if (keys.none { !Store.isGap(it) } && !Ui.edit && !Drag.active) return
     Card {
         Column {
             if (keys.none { !Store.isGap(it) }) Text(if (Drag.active) "שחרר כאן כדי להוסיף לדף הזה" else "אין עדיין אפליקציות בדף הזה – הוסף למטה",
                 color = Soft, fontSize = 13.sp, modifier = Modifier.padding(vertical = 18.dp))
-            IconGrid(keys, Store.cols, Slot.P(mode, page), icon, label = true, modifier = Modifier.fillMaxWidth(), extraRowPx = extraRowPx)
+            IconGrid(keys, Store.cols, Slot.P(mode, page), icon, label = true, modifier = Modifier.fillMaxWidth(), extraRowPx = extraRowPx, rowPx = rowPx)
         }
     }
 }

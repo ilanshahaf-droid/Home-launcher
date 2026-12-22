@@ -48,6 +48,7 @@ object Store {
     var rules by mutableStateOf(listOf<Rule>())
     var auto by mutableStateOf(true)
     var cols by mutableStateOf(4)
+    var rows by mutableStateOf(0)        // rows of icons a page is laid out for (0 = as many as there are)
     var manualMode by mutableStateOf<Mode?>(null)
     var manualUntil by mutableStateOf(0L)
     var seeded by mutableStateOf(false)
@@ -82,7 +83,7 @@ object Store {
         put("hidden", JSONArray(hidden.toList()))
         put("rules", JSONArray(rules.map { JSONObject().put("day", it.day).put("from", it.from).put("to", it.to).put("label", it.label) }))
         put("auto", auto)
-        put("cols", cols)
+        put("cols", cols); put("rows", rows)
         put("manualMode", manualMode?.key ?: "")
         put("manualUntil", manualUntil)
         put("seeded", seeded)
@@ -123,6 +124,7 @@ object Store {
         }
         auto = j.optBoolean("auto", true)
         cols = j.optInt("cols", 4).coerceIn(3, 6)
+        rows = j.optInt("rows", 0).let { if (it == 0) 0 else it.coerceIn(3, 8) }
         manualMode = j.optString("manualMode").takeIf { it.isNotBlank() }?.let { Mode.of(it) }
         manualUntil = j.optLong("manualUntil", 0)
         seeded = j.optBoolean("seeded", false)

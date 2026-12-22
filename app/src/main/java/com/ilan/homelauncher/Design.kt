@@ -102,6 +102,8 @@ fun DesignScreen() {
             Chips(Look.shapes, Look.shape) { ch { Look.shape = it } }
             Text("אפליקציות בשורה", color = Color.White, fontSize = 14.sp, modifier = Modifier.padding(top = 6.dp))
             Chips(listOf("3", "4", "5", "6"), Store.cols - 3) { Store.cols = it + 3; Store.save() }
+            Text("שורות בדף", color = Color.White, fontSize = 14.sp, modifier = Modifier.padding(top = 6.dp))
+            Chips(listOf("אוטומטי", "4", "5", "6", "7"), if (Store.rows == 0) 0 else Store.rows - 3) { Store.rows = if (it == 0) 0 else it + 3; Store.save() }
             Toggle("שמות מתחת לסמלים", Look.labels) { ch { Look.labels = it } }
             Toggle("נקודת עדכון על האפליקציות שלי", Look.showBadges) { ch { Look.showBadges = it } }
 
