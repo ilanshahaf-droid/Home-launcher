@@ -248,6 +248,7 @@ private fun PageContent(act: MainActivity, mode: Mode, i: Int) {
         val fm = Look.fillMode
         var extra by remember(sig, fm) { mutableIntStateOf(FitCache.extra["$sig/$fm"] ?: 0) }   // px; its meaning depends on the mode
         val cellW = (maxWidth.value - 32f - 28f) / Store.cols
+        val pageH = maxHeight.value
         Column(Modifier.fillMaxSize().nestedScroll(DrawerMotion.homeConnection).nestedScroll(conn).verticalScroll(scroll, enabled = !Ui.touchWidget)
             .then(if (Ui.resizing != 0) Modifier.pointerInput(Unit) { detectTapGestures { Ui.resizing = 0 } } else Modifier)
             .padding(horizontal = if (Look.cardStyle == 3) 4.dp else 16.dp)) {
@@ -279,7 +280,7 @@ private fun PageContent(act: MainActivity, mode: Mode, i: Int) {
                 if (fm == 3 && extra > 0) Spacer(Modifier.height((extra / dens).dp))
                 val grow = if (fm == 2 && !fixedRows) extra / dens else 0f
                 // rows per page: each row gets an equal share of the free height
-                val rowPx = if (fixedRows) (((maxHeight.value - widgetsH - 20f) / Store.rows) * dens).toInt().coerceAtLeast(0) else 0
+                val rowPx = if (fixedRows) (((pageH - widgetsH - 20f) / Store.rows) * dens).toInt().coerceAtLeast(0) else 0
                 FavGrid(mode, i, Drag.appsFor(mode, i) ?: page.apps, (iconFit + grow).dp, if (fm == 1 && !fixedRows) extra else 0, rowPx)
             }
         }

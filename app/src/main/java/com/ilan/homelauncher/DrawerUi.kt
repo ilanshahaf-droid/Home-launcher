@@ -103,7 +103,7 @@ fun DrawerScreen() {
                 if (Store.folder(pick.folder)?.apps?.contains(key) == true) Store.removeFromFolder(pick.folder, key) else Store.addToFolder(pick.folder, key)
                 return
             }
-            null -> Apps.open(c, key)
+            is PickTarget.InFolder, null -> Apps.open(c, key)
         }
         if (pick != null) Ui.home() else { Ui.drawerQuery = "" ; Ui.screen = Screen.HOME }
     }
@@ -115,6 +115,7 @@ fun DrawerScreen() {
                 is PickTarget.Fav -> "בחר מה להוסיף למסך ה${pick.m.title}"
                 PickTarget.Dock -> "בחר אפליקציה לסרגל התחתון"
                 is PickTarget.Into -> "הקש על אפליקציות כדי להוסיף / להוריד מ\"${Store.folder(pick.folder)?.name ?: ""}\" · ✓ לסיום"
+                is PickTarget.InFolder -> ""
             },
             color = Accent, fontWeight = FontWeight.Bold, fontSize = 16.sp, modifier = Modifier.padding(start = 18.dp, top = 12.dp))
         Box(Modifier.fillMaxWidth().height(30.dp), contentAlignment = Alignment.Center) {
