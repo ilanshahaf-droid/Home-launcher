@@ -232,7 +232,9 @@ private fun PageContent(act: MainActivity, mode: Mode, i: Int) {
         val rows = widgetRows(geo)
         val widgetsH = rows.sumOf { r -> r.maxOf { it.h } + 8 }
         val keys = Store.visible(Drag.appsFor(mode, i) ?: page.apps)
-        val nReal = ((keys.size + Store.cols - 1) / Store.cols).coerceAtLeast(1)
+        // rows count only up to the last icon that is shown: empty cells / apps that are gone at the end don't take up rows
+        val shown = keys.indexOfLast { !Store.isGap(it) } + 1
+        val nReal = ((shown + Store.cols - 1) / Store.cols).coerceAtLeast(1)
         val fixedRows = Store.rows > 0
         val rowsCount = if (fixedRows) maxOf(Store.rows, nReal) else nReal
         val dens = LocalDensity.current.density
@@ -526,7 +528,8 @@ fun SmallBtn(s: String, onClick: () -> Unit) =
 
 @Composable
 private fun FavGrid(mode: Mode, page: Int, apps: List<String>, icon: androidx.compose.ui.unit.Dp = Look.iconSize.dp, extraRowPx: Int = 0, rowPx: Int = 0) {
-    val keys = Store.visible(apps)
+    // empty cells at the end aren't drawn (they'd add blank rows); while dragging they stay so they can be filled
+    val keys = Store.visible(apps).let { v -> if (Drag.active) v else v.dropLastWhile { Store.isGap(it) } }
     if (keys.none { !Store.isGap(it) } && !Ui.edit && !Drag.active) return
     Card {
         Column {
