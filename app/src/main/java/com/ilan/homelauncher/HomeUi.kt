@@ -226,63 +226,46 @@ private fun PageContent(act: MainActivity, mode: Mode, i: Int) {
         }
     }
     BoxWithConstraints(Modifier.fillMaxSize()) {
-        // --- fit the page on one screen (like Samsung): if apps + widgets are too tall, icons get smaller ---
+        // --- the page is laid out from fixed numbers, not by trial and error (that used to leave icons shrunk) ---
+        // the widgets are measured once; the icons share what is left: rows per page if set, else the rows there are
         val geo = page.widgets.map { if (Ui.resizing == it.id) ResizeState.geom ?: it else it }
         val rows = widgetRows(geo)
         val widgetsH = rows.sumOf { r -> r.maxOf { it.h } + 8 }
         val keys = Store.visible(Drag.appsFor(mode, i) ?: page.apps)
         val nReal = ((keys.size + Store.cols - 1) / Store.cols).coerceAtLeast(1)
         val fixedRows = Store.rows > 0
-        val n = if (fixedRows) maxOf(Store.rows, nReal) else nReal      // rows the page is laid out for
-        val labelH = if (Look.labels) 4f + 17f * Look.textScale else 0f
-        val perRow = (maxHeight.value - widgetsH - 44f) / n   // n = the rows per page when they are set
-        val estimate = if (Look.autoFit) (perRow - 12f - labelH).coerceIn(34f, Look.iconSize.toFloat()) else Look.iconSize.toFloat()
-        // the estimate is then corrected by measuring: while the content is taller than the page, icons shrink a little more
-        val viewH = constraints.maxHeight
-        // remembered across swipes, so a page that was already fitted is not measured again while sliding in
-        val sig = "$mode/$i/${keys.size}/${keys.count { !Store.isGap(it) }}/$widgetsH/${Look.iconSize}/${Look.textScale}/${Look.labels}/${Store.cols}/${Store.rows}/$viewH"
-        var fix by remember(sig) { mutableFloatStateOf(FitCache.map[sig] ?: 0f) }
-        val iconFit = (estimate - fix).coerceAtLeast(34f)
+        val rowsCount = if (fixedRows) maxOf(Store.rows, nReal) else nReal
         val dens = LocalDensity.current.density
-        // free space under the icons is spread evenly between the rows (like Samsung), up to 48dp a row
+        val viewH = constraints.maxHeight
+        val sigW = "$mode/$i/$widgetsH/${geo.size}/$viewH"
+        var widgetsPx by remember(sigW) { mutableIntStateOf(FitCache.w[sigW] ?: (widgetsH * dens).toInt()) }
+        val cardPad = if (Look.cardStyle == 3) 8f else 40f
+        val gridPx = (viewH - widgetsPx - (cardPad + 6f) * dens).coerceAtLeast(0f)
+        val slotDp = gridPx / rowsCount / dens                      // height one row may take
+        val labelH = if (Look.labels) 4f + 17f * Look.textScale else 0f
         val fm = Look.fillMode
-        var extra by remember(sig, fm) { mutableIntStateOf(FitCache.extra["$sig/$fm"] ?: 0) }   // px; its meaning depends on the mode
-        val cellW = (maxWidth.value - 32f - 28f) / Store.cols
-        val pageH = maxHeight.value
+        val cellW = (maxWidth.value - (if (Look.cardStyle == 3) 8f else 60f)) / Store.cols
+        val fitIcon = (slotDp - labelH - 16f)                        // the biggest icon a row can hold
+        val chosen = Look.iconSize.toFloat()
+        val iconFit = when {
+            fm == 2 && !fixedRows -> fitIcon.coerceAtMost(cellW - 8f).coerceAtLeast(28f)   // "bigger icons": fill the room
+            Look.autoFit || fixedRows -> fitIcon.coerceIn(28f, chosen)
+            else -> chosen
+        }
+        val rowPx = when {
+            fixedRows -> (slotDp * dens).toInt()                                              // each set row gets an equal share
+            fm == 1 || fm == 2 -> (minOf(slotDp, iconFit + labelH + 16f + 60f) * dens).toInt() // spread, at most 60dp extra a row
+            else -> 0
+        }
+        val topGap = if (fm == 3 && !fixedRows) ((slotDp - (iconFit + labelH + 16f)).coerceAtLeast(0f) * rowsCount) else 0f
         Column(Modifier.fillMaxSize().nestedScroll(DrawerMotion.homeConnection).nestedScroll(conn).verticalScroll(scroll, enabled = !Ui.touchWidget)
             .then(if (Ui.resizing != 0) Modifier.pointerInput(Unit) { detectTapGestures { Ui.resizing = 0 } } else Modifier)
             .padding(horizontal = if (Look.cardStyle == 3) 4.dp else 16.dp)) {
             Column(Modifier.onSizeChanged { sz ->
-                // what the page would measure without the fill
-                val used = if (fixedRows) 0 else when (fm) { 1 -> extra * nReal; 2 -> extra * nReal; 3 -> extra; else -> 0 }
-                val baseH = sz.height - used
-                if (Look.autoFit && !fixedRows) {   // with set rows the icon size already comes from the row height
-                    val over = (baseH - viewH) / dens
-                    // too tall: icons shrink a little; room again (e.g. a row was emptied): they grow back, never past the chosen size
-                    if (over > 1f && iconFit > 34f) { fix += (over / nReal + 0.5f); FitCache.map[sig] = fix }
-                    else if (over < -4f && fix > 0f && !Drag.active) {
-                        val g = minOf(fix, -over / nReal - 1f)
-                        if (g > 0.5f) { fix -= g; FitCache.map[sig] = fix }
-                    }
-                } else if (fix != 0f) fix = 0f
-                if (fixedRows) { if (extra != 0) extra = 0 }
-                else if (fm != 0 && keys.isNotEmpty() && !Drag.active) {
-                    val spare = (viewH - baseH - 4 * dens).coerceAtLeast(0f)
-                    val want = when (fm) {
-                        1 -> (spare / n).toInt().coerceAtMost((60 * dens).toInt())
-                        2 -> (spare / n).toInt().coerceAtMost(((cellW - iconFit - 6f).coerceAtLeast(0f) * dens).toInt())
-                        else -> spare.toInt()
-                    }
-                    if (kotlin.math.abs(want - extra) > 2) { extra = want; FitCache.extra["$sig/$fm"] = want }
-                } else if (extra != 0 && !Drag.active) extra = 0
-            }) {
-                rows.forEach { row -> WidgetRow(row, mode, i) }
-                if (fm == 3 && extra > 0) Spacer(Modifier.height((extra / dens).dp))
-                val grow = if (fm == 2 && !fixedRows) extra / dens else 0f
-                // rows per page: each row gets an equal share of the free height
-                val rowPx = if (fixedRows) (((pageH - widgetsH - 20f) / Store.rows) * dens).toInt().coerceAtLeast(0) else 0
-                FavGrid(mode, i, Drag.appsFor(mode, i) ?: page.apps, (iconFit + grow).dp, if (fm == 1 && !fixedRows) extra else 0, rowPx)
-            }
+                if (kotlin.math.abs(sz.height - widgetsPx) > 1) { widgetsPx = sz.height; FitCache.w[sigW] = sz.height }
+            }) { rows.forEach { row -> WidgetRow(row, mode, i) } }
+            if (topGap > 0f) Spacer(Modifier.height(topGap.dp))
+            FavGrid(mode, i, Drag.appsFor(mode, i) ?: page.apps, iconFit.dp, 0, rowPx)
         }
     }
 }
@@ -651,4 +634,4 @@ private fun Dock() {
 
 @Suppress("unused") private val keepIcons = listOf(Icons.Default.Add, Icons.Default.KeyboardArrowDown)
 
-object FitCache { val map = HashMap<String, Float>(); val extra = HashMap<String, Int>() }
+object FitCache { val map = HashMap<String, Float>(); val extra = HashMap<String, Int>(); val w = HashMap<String, Int>() }

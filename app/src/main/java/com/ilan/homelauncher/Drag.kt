@@ -483,7 +483,7 @@ fun IconGrid(keys: List<String>, cols: Int, slot: Slot, iconSize: Dp, label: Boo
         val cw = w / n
         val ps = ms.map { it.measure(Constraints(minWidth = cw, maxWidth = cw)) }
         val base = ps.maxOfOrNull { it.height } ?: 0
-        val rowH = if (rowPx > base) rowPx else base + extraRowPx   // a fixed row height (rows per page), or spare height spread between rows
+        val rowH = maxOf(base, if (rowPx > 0) rowPx else base + extraRowPx)   // the row height the page worked out (never less than the icon needs)
         val rows = (ps.size + n - 1) / n
         layout(w, rows * rowH) { ps.forEachIndexed { i, p -> p.placeRelative((i % n) * cw, (i / n) * rowH + (rowH - base) / 2) } }
     }
