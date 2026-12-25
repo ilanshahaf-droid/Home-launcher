@@ -263,23 +263,37 @@ object Cloud {
     private const val KEY = "sb_publishable_Of5qMA4Ah3-RIlVs0O9waQ_jzs9fY_z"
     private lateinit var p: android.content.SharedPreferences
     var lastSaved by androidx.compose.runtime.mutableLongStateOf(0L)
+    /** When the last backup attempt failed (0 = the last attempt succeeded). Shown in the settings list. */
+    var lastFailed by androidx.compose.runtime.mutableLongStateOf(0L)
     var busy by androidx.compose.runtime.mutableStateOf(false)
 
     fun init(c: Context) {
         p = c.getSharedPreferences("cloud", Context.MODE_PRIVATE)
         lastSaved = p.getLong("saved", 0L)
+        lastFailed = p.getLong("failed", 0L)
+    }
+
+    private fun generateCode(): String {
+        val ab = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
+        val r = java.security.SecureRandom()
+        return (1..16).map { ab[r.nextInt(ab.length)] }.joinToString("").chunked(4).joinToString("-")
     }
 
     /** A private code that names this phone's backup (also used to restore it on another phone) */
     val code: String get() {
         p.getString("code", null)?.let { return it }
-        val ab = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
-        val r = java.security.SecureRandom()
-        val c = (1..16).map { ab[r.nextInt(ab.length)] }.joinToString("").chunked(4).joinToString("-")
+        val c = generateCode()
         p.edit().putString("code", c).apply()
         return c
     }
-    fun setCode(c: String) { p.edit().putString("code", c.trim().uppercase()).putString("hash", "").apply() }
+    fun setCode(c: String) {
+        // Store in the canonical displayed form (XXXX-XXXX-XXXX-XXXX) so the
+        // server row name and the encryption key never depend on how the
+        // code happened to be typed.
+        val canon = CloudCrypto.canonicalCode(c)
+        val stored = if (canon.length == 16) CloudCrypto.hyphenatedCode(c) else c.trim().uppercase()
+        p.edit().putString("code", stored).putString("hash", "").apply()
+    }
 
     fun snapshot(): String = Store.toJson().put("look", Look.toJson()).toString()
 
@@ -295,31 +309,116 @@ object Cloud {
         return txt
     }
 
-    /** Uploads only when the layout or design changed since the last backup */
+    /**
+     * Uploads only when the layout or design changed since the last backup.
+     * The snapshot is encrypted on the phone first (CloudCrypto, stage 3b);
+     * the server only stores the envelope. "encV" marks that the backup on
+     * the server is already encrypted — until it is set, one upload happens
+     * even if nothing changed, so an old plain-text backup gets replaced.
+     */
     fun backup(force: Boolean = false, done: ((Boolean) -> Unit)? = null) {
         if (!::p.isInitialized || busy) return
         val snap = snapshot()
         val h = snap.hashCode().toString()
-        if (!force && p.getString("hash", "") == h) { done?.invoke(true); return }
+        if (!force && p.getString("hash", "") == h && p.getInt("encV", 0) >= CloudCrypto.VERSION) { done?.invoke(true); return }
         busy = true
+        val myCode = code
         thread {
-            val ok = runCatching { post("launcher_save", JSONObject().put("p_code", code).put("p_data", JSONObject(snap))) }.isSuccess
+            val ok = runCatching {
+                val envelope = JSONObject(CloudCrypto.encrypt(myCode, snap))
+                post("launcher_save", JSONObject().put("p_code", myCode).put("p_data", envelope))
+            }.isSuccess
             android.os.Handler(android.os.Looper.getMainLooper()).post {
                 busy = false
-                if (ok) { lastSaved = System.currentTimeMillis(); p.edit().putString("hash", h).putLong("saved", lastSaved).apply() }
+                if (ok) {
+                    lastSaved = System.currentTimeMillis(); lastFailed = 0L
+                    p.edit().putString("hash", h).putLong("saved", lastSaved).putLong("failed", 0L)
+                        .putInt("encV", CloudCrypto.VERSION).apply()
+                } else {
+                    // an automatic backup that fails is recorded, not swallowed:
+                    // the settings list shows it until a backup succeeds
+                    lastFailed = System.currentTimeMillis()
+                    p.edit().putLong("failed", lastFailed).apply()
+                }
                 done?.invoke(ok)
             }
         }
     }
 
-    /** Fetches the backup for a code; null if there is none or it failed */
-    fun load(code: String, done: (JSONObject?) -> Unit) {
+    /**
+     * Replaces the backup code safely: a fresh code is generated and the
+     * encrypted snapshot is uploaded under it FIRST. Only after that upload
+     * succeeds does the new code become this phone's stored code, so a
+     * network/server failure leaves the current code and backup untouched
+     * and the new code is never shown before it actually works. The old
+     * backup row stays on the server under the old code (there is no delete
+     * RPC); it just stops being this phone's current code.
+     * Returns false without calling [done] if another backup is running.
+     */
+    fun renewCode(done: (Boolean) -> Unit): Boolean {
+        if (!::p.isInitialized || busy) return false
+        val current = code
+        var fresh = generateCode()
+        while (fresh == current) fresh = generateCode()
+        val snap = snapshot()
+        val h = snap.hashCode().toString()
+        busy = true
         thread {
+            val ok = runCatching {
+                val envelope = JSONObject(CloudCrypto.encrypt(fresh, snap))
+                post("launcher_save", JSONObject().put("p_code", fresh).put("p_data", envelope))
+            }.isSuccess
+            android.os.Handler(android.os.Looper.getMainLooper()).post {
+                busy = false
+                if (ok) {
+                    lastSaved = System.currentTimeMillis(); lastFailed = 0L
+                    p.edit().putString("code", fresh).putString("hash", h)
+                        .putLong("saved", lastSaved).putLong("failed", 0L).putInt("encV", CloudCrypto.VERSION).apply()
+                } else {
+                    lastFailed = System.currentTimeMillis()
+                    p.edit().putLong("failed", lastFailed).apply()
+                }
+                done(ok)
+            }
+        }
+        return true
+    }
+
+    /**
+     * Fetches and decrypts the backup for a code. Calls back with the snapshot
+     * and a null error on success, or null and a Hebrew error message.
+     * Backups made before stage 3b (plain-text snapshot) still restore; the
+     * next backup after that is encrypted. A wrong code or damaged data
+     * fails here, before anything on the phone is touched.
+     */
+    fun load(code: String, done: (JSONObject?, String?) -> Unit) {
+        val myCode = code.trim().uppercase()
+        thread {
+            var err: String? = null
             val j = runCatching {
-                val t = post("launcher_load", JSONObject().put("p_code", code.trim().uppercase()))
-                if (t.isBlank() || t == "null") null else JSONObject(t).optJSONObject("data")
-            }.getOrNull()
-            android.os.Handler(android.os.Looper.getMainLooper()).post { done(j) }
+                fun fetch(pCode: String): JSONObject? {
+                    val t = post("launcher_load", JSONObject().put("p_code", pCode))
+                    return if (t.isBlank() || t == "null") null else JSONObject(t).optJSONObject("data")
+                }
+                // A code typed without hyphens/spaces names the same backup;
+                // retry with the canonical hyphenated form the row was saved
+                // under, so restore does not depend on typing form.
+                var data = fetch(myCode)
+                val hyphenated = CloudCrypto.hyphenatedCode(myCode)
+                if (data == null && hyphenated != myCode) data = fetch(hyphenated)
+                when {
+                    data == null -> { err = "לא נמצא גיבוי לקוד הזה"; null }
+                    CloudCrypto.isEnvelope(data.toString()) -> {
+                        val plain = runCatching { CloudCrypto.decrypt(myCode, data.toString()) }.getOrNull()
+                        if (plain == null) { err = "הקוד שגוי או שהגיבוי פגום – הסידור לא שונה"; null }
+                        else runCatching { JSONObject(plain) }.getOrElse {
+                            err = "הגיבוי פגום – הסידור לא שונה"; null
+                        }
+                    }
+                    else -> data   // old plain-text backup, from before encryption
+                }
+            }.getOrElse { if (err == null) err = "השחזור נכשל – בדוק חיבור ואת הקוד"; null }
+            android.os.Handler(android.os.Looper.getMainLooper()).post { done(j, err) }
         }
     }
 }

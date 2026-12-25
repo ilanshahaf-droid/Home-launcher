@@ -1,6 +1,12 @@
 package com.ilan.homelauncher
 
+import android.Manifest
+import android.app.Activity
+import android.content.Context
 import android.content.Intent
+import android.provider.Settings
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import android.content.IntentFilter
 import android.os.BatteryManager
 import android.os.Environment
@@ -38,6 +44,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontStyle
@@ -127,10 +135,31 @@ private fun ContextLine(now: Long) {
 private fun AgendaWidget() {
     val c = LocalContext.current
     val events by produceState(emptyList<Ev>(), Ui.resumed) { value = withContext(Dispatchers.IO) { Data.events(c, max = 40, days = 14) } }
+    val granted = Data.has(c, Manifest.permission.READ_CALENDAR)
+    val perm = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok ->
+        Ui.resumed++
+        if (!ok) Apps.toast(c, "בלי גישה ליומן לא יוצגו אירועים בלו״ז")
+    }
     Column(Modifier.fillMaxSize()) {
         Text("הלו״ז · שבועיים קרובים", color = Look.accentColor, fontSize = 13.sp, fontWeight = FontWeight.Bold,
             modifier = Modifier.clickable { Data.openCalendar(c) }.padding(bottom = 4.dp))
-        if (events.isEmpty()) Text("אין אירועים", color = Soft, fontSize = 14.sp)
+        if (!granted) Text("הקש כדי לאפשר גישה ליומן", color = Look.accentColor, fontSize = 14.sp,
+            modifier = Modifier.clickable {
+                // asked before and Android won't show the dialog again -> app settings, like a permanent denial
+                val prefs = c.getSharedPreferences("ui", Context.MODE_PRIVATE)
+                val act = c as? Activity
+                if (prefs.getBoolean("calPermAsked", false) && act != null &&
+                    !act.shouldShowRequestPermissionRationale(Manifest.permission.READ_CALENDAR)) {
+                    runCatching {
+                        c.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                            android.net.Uri.parse("package:" + c.packageName)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                    }
+                } else {
+                    prefs.edit().putBoolean("calPermAsked", true).apply()
+                    perm.launch(Manifest.permission.READ_CALENDAR)
+                }
+            }.padding(vertical = 12.dp))
+        else if (events.isEmpty()) Text("אין אירועים", color = Soft, fontSize = 14.sp)
         val fmt = SimpleDateFormat("EEEE d/M", heb)
         val rows = events.mapIndexed { i, e ->
             val d = fmt.format(Date(e.begin))
@@ -139,7 +168,8 @@ private fun AgendaWidget() {
         LazyColumn(Modifier.fillMaxSize()) {
             items(rows, key = { it.first.id.toString() + "_" + it.first.begin }) { (e, day, first) ->
                 Column {
-                    if (first) Text(day, color = Soft, fontSize = 12.sp, modifier = Modifier.padding(top = 6.dp))
+                    if (first) Text(day, color = Soft, fontSize = 13.sp,
+                            style = LocalTextStyle.current.copy(shadow = textShadow), modifier = Modifier.padding(top = 6.dp))
                     Row(Modifier.fillMaxWidth().clickable { Data.openEvent(c, e) }.padding(vertical = 3.dp), verticalAlignment = Alignment.CenterVertically) {
                         Box(Modifier.width(3.dp).height(22.dp).clip(RoundedCornerShape(2.dp)).background(Look.accentColor))
                         Spacer(Modifier.width(8.dp))
@@ -170,15 +200,29 @@ private fun BatteryWidget() {
             delay(60_000)
         }
     }
-    Row(Modifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-        Meter("סוללה" + if (info.second) " ⚡" else "", info.first / 100f, "${info.first}%", Modifier.weight(1f))
-        Meter("אחסון פנוי", info.third, "${(info.third * 100).toInt()}%", Modifier.weight(1f))
+    Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+        Meter("סוללה" + if (info.second) " ⚡" else "", info.first / 100f, "${info.first}%", Modifier.weight(1f),
+            "סוללה ${info.first}%" + (if (info.second) ", נטענת" else "") + ", הקש להגדרות סוללה") {
+            openSysSettings(c, Intent.ACTION_POWER_USAGE_SUMMARY)
+        }
+        Meter("אחסון פנוי", info.third, "${(info.third * 100).toInt()}%", Modifier.weight(1f),
+            "אחסון פנוי ${(info.third * 100).toInt()}%, הקש להגדרות אחסון") {
+            openSysSettings(c, Settings.ACTION_INTERNAL_STORAGE_SETTINGS)
+        }
     }
 }
 
+/** Opens a system settings screen, falling back to the main settings list */
+private fun openSysSettings(c: Context, action: String) {
+    runCatching { c.startActivity(Intent(action).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+        .onFailure { runCatching { c.startActivity(Intent(Settings.ACTION_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) } }
+}
+
 @Composable
-private fun Meter(label: String, v: Float, text: String, modifier: Modifier) {
-    Column(modifier) {
+private fun Meter(label: String, v: Float, text: String, modifier: Modifier, desc: String, onClick: () -> Unit) {
+    Column(modifier.fillMaxHeight().clip(RoundedCornerShape(12.dp))
+        .semantics(mergeDescendants = true) { contentDescription = desc }
+        .clickable(onClick = onClick), verticalArrangement = Arrangement.Center) {
         Row { Text(label, color = Soft, fontSize = 13.sp, modifier = Modifier.weight(1f)); Text(text, color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Bold) }
         Spacer(Modifier.height(6.dp))
         Box(Modifier.fillMaxWidth().height(10.dp).clip(RoundedCornerShape(5.dp)).background(Color(0x33FFFFFF))) {

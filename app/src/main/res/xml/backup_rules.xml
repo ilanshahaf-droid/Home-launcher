@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Stage 2: the cloud-backup code, the crash log and the cached app list never
+     leave the phone through Google backup. The layout/design prefs (home, look,
+     usage, history) stay in the backup on purpose, for easy restore on a new
+     phone; Ilan can change that decision here. -->
+<full-backup-content>
+    <exclude domain="sharedpref" path="cloud.xml" />
+    <exclude domain="file" path="last-crash.txt" />
+    <exclude domain="file" path="apps.json" />
+</full-backup-content>

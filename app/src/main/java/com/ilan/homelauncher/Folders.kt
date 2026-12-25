@@ -15,6 +15,10 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.requiredSize
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -57,12 +61,19 @@ private val FOLDER_TEXT = listOf(0L, 0xFFFFFFFF, 0xFFE5E7EB, 0xFF111827, 0xFFFDE
 /** A row of color dots; 0 = "default" (shown as a crossed dot) */
 @Composable
 private fun Swatch(colors: List<Long>, sel: Long, onPick: (Long) -> Unit) {
-    Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 6.dp, vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+    // each dot keeps its 28dp look inside a 48dp touch cell (pitch 48, so neighbours never steal the tap)
+    Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 6.dp)) {
         colors.forEach { col ->
-            Box(Modifier.size(28.dp).clip(CircleShape).background(if (col == 0L) Color(0x22FFFFFF) else Color(col))
-                .border(if (col == sel) 3.dp else 1.dp, if (col == sel) Look.accentColor else Color(0x55FFFFFF), CircleShape)
-                .clickable { onPick(col) }, contentAlignment = Alignment.Center) {
-                if (col == 0L) Text("∅", color = Color.White, fontSize = 13.sp)
+            Box(Modifier.size(48.dp).clip(CircleShape)
+                .semantics(mergeDescendants = true) {
+                    contentDescription = if (col == 0L) "ברירת מחדל" else "בחירת צבע"
+                    if (col == sel) stateDescription = "נבחר"
+                }.clickable { onPick(col) }, contentAlignment = Alignment.Center) {
+                Box(Modifier.size(28.dp).clip(CircleShape).background(if (col == 0L) Color(0x22FFFFFF) else Color(col))
+                    .border(if (col == sel) 3.dp else 1.dp, if (col == sel) Look.accentColor else Color(0x55FFFFFF), CircleShape),
+                    contentAlignment = Alignment.Center) {
+                    if (col == 0L) Text("∅", color = Color.White, fontSize = 13.sp)
+                }
             }
         }
     }
@@ -111,25 +122,32 @@ fun FolderDialog() {
                     textStyle = LocalTextStyle.current.copy(color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.Bold),
                     modifier = Modifier.weight(1f).clip(RoundedCornerShape(10.dp)).background(Color(0x1FFFFFFF)).padding(horizontal = 10.dp, vertical = 6.dp))
                 else Text(f.name, color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
-                Box(Modifier.size(38.dp).clip(CircleShape).background(if (tools) Look.accentColor else Color(0x1FFFFFFF))
-                    .clickable { tools = !tools; sel = null }, contentAlignment = Alignment.Center) {
-                    Text(if (tools) "✓" else "⋯", color = Color.White, fontSize = 20.sp)
+                Box(Modifier.size(38.dp), contentAlignment = Alignment.Center) {
+                    Box(Modifier.requiredSize(48.dp).clip(CircleShape)
+                        .semantics(mergeDescendants = true) {
+                            contentDescription = if (tools) "סיום עריכת התיקייה" else "כלי התיקייה"
+                        }.clickable { tools = !tools; sel = null }, contentAlignment = Alignment.Center) {
+                        Box(Modifier.size(38.dp).clip(CircleShape).background(if (tools) Look.accentColor else Color(0x1FFFFFFF)),
+                            contentAlignment = Alignment.Center) {
+                            Text(if (tools) "✓" else "⋯", color = Color.White, fontSize = 20.sp)
+                        }
+                    }
                 }
             }
 
             AnimatedVisibility(tools) {
                 Column(Modifier.padding(top = 12.dp).heightIn(max = 300.dp).verticalScroll(rememberScrollState())) {
                     // the folder's own look: background color, see-through, name size and color
-                    Text("צבע רקע", color = Soft, fontSize = 12.sp, modifier = Modifier.padding(start = 6.dp))
+                    Text("צבע רקע", color = Soft, fontSize = 13.sp, modifier = Modifier.padding(start = 6.dp))
                     Swatch(FOLDER_BGS, f.bg) { Store.setFolder(id, f.copy(bg = it)) }
-                    Text("שקיפות · ${(((if (f.alpha >= 0f) f.alpha else folderBg(f, Color.Gray).alpha)) * 100).toInt()}%", color = Soft, fontSize = 12.sp,
+                    Text("שקיפות · ${(((if (f.alpha >= 0f) f.alpha else folderBg(f, Color.Gray).alpha)) * 100).toInt()}%", color = Soft, fontSize = 13.sp,
                         modifier = Modifier.padding(start = 6.dp, top = 6.dp))
                     Slider(value = if (f.alpha >= 0f) f.alpha else folderBg(f, Color.Gray).alpha, valueRange = 0.05f..1f,
                         onValueChange = { Store.setFolder(id, f.copy(alpha = it)) }, modifier = Modifier.padding(horizontal = 6.dp))
-                    Text("גודל השם · ${if (f.labelSize > 0f) f.labelSize.toInt() else 12}", color = Soft, fontSize = 12.sp, modifier = Modifier.padding(start = 6.dp))
-                    Slider(value = if (f.labelSize > 0f) f.labelSize else 12f, valueRange = 9f..18f,
+                    Text("גודל השם · ${if (f.labelSize > 0f) f.labelSize.toInt() else 13}", color = Soft, fontSize = 13.sp, modifier = Modifier.padding(start = 6.dp))
+                    Slider(value = if (f.labelSize > 0f) f.labelSize else 13f, valueRange = 9f..18f,
                         onValueChange = { Store.setFolder(id, f.copy(labelSize = it)) }, modifier = Modifier.padding(horizontal = 6.dp))
-                    Text("צבע השם", color = Soft, fontSize = 12.sp, modifier = Modifier.padding(start = 6.dp))
+                    Text("צבע השם", color = Soft, fontSize = 13.sp, modifier = Modifier.padding(start = 6.dp))
                     Swatch(FOLDER_TEXT, f.labelColor) { Store.setFolder(id, f.copy(labelColor = it)) }
                     Pill("איפוס לעיצוב הכללי", bg = Color(0x1FFFFFFF), modifier = Modifier.padding(top = 6.dp)) {
                         Store.setFolder(id, f.copy(bg = 0, alpha = -1f, labelSize = 0f, labelColor = 0))
@@ -148,7 +166,7 @@ fun FolderDialog() {
                 modifier = Modifier.fillMaxWidth().padding(vertical = 24.dp), textAlign = TextAlign.Center)
             val cell: @Composable (String, Modifier) -> Unit = { k, m ->
                 Box(m.clip(RoundedCornerShape(16.dp)).dragSlot(Slot.F(key), k)
-                    .clickable { close(); Apps.open(c, k) },
+                    .clickable { close(); Apps.open(c, k) }.semantics(mergeDescendants = true) {},
                     contentAlignment = Alignment.Center) {
                     AppIcon(k, size = 54.dp, label = true, interactive = false)
                 }
@@ -167,7 +185,9 @@ fun FolderDialog() {
                         }
                     }
                 }
-                Row(Modifier.fillMaxWidth().padding(top = 10.dp), horizontalArrangement = Arrangement.Center) {
+                Row(Modifier.fillMaxWidth().padding(top = 10.dp)
+                    .semantics(mergeDescendants = true) { contentDescription = "עמוד ${fps.currentPage + 1} מתוך ${pages.size}" },
+                    horizontalArrangement = Arrangement.Center) {
                     repeat(pages.size) { d ->
                         Box(Modifier.padding(horizontal = 4.dp).size(7.dp).clip(CircleShape)
                             .background(if (fps.currentPage == d) Color.White else Color(0x55FFFFFF)))

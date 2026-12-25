@@ -6,14 +6,14 @@ plugins {
 
 android {
     namespace = "com.ilan.homelauncher"
-    compileSdk = 34
+    compileSdk = 36
 
     defaultConfig {
         applicationId = "com.ilan.homelauncher"
         minSdk = 26
-        targetSdk = 34
-        versionCode = 42
-        versionName = "1.26.2"
+        targetSdk = 36
+        versionCode = 50
+        versionName = "1.29.1"
     }
 
     // Fixed keystore so every CI build has the same signature (updates install over the old version)
@@ -26,6 +26,18 @@ android {
         }
     }
 
+    buildTypes {
+        release {
+            isDebuggable = false
+            isMinifyEnabled = true
+            isShrinkResources = true
+            // Same fixed keystore as debug, so the release build installs
+            // over the existing version and keeps its data.
+            signingConfig = signingConfigs.getByName("debug")
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"))
+        }
+    }
+
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
@@ -35,12 +47,14 @@ android {
 }
 
 dependencies {
-    implementation("androidx.core:core-ktx:1.13.1")
-    implementation("androidx.activity:activity-compose:1.9.2")
-    implementation("androidx.lifecycle:lifecycle-runtime-compose:2.8.6")
-    implementation(platform("androidx.compose:compose-bom:2024.09.00"))
+    implementation("androidx.core:core-ktx:1.16.0")
+    implementation("androidx.activity:activity-compose:1.10.1")
+    implementation("androidx.lifecycle:lifecycle-runtime-compose:2.9.4")
+    implementation(platform("androidx.compose:compose-bom:2025.09.00"))
     implementation("androidx.compose.ui:ui")
     implementation("androidx.compose.foundation:foundation")
     implementation("androidx.compose.material3:material3")
     implementation("androidx.compose.material:material-icons-core")
+    // explicit: newer than the transitive 1.4.0 the libraries above ask for
+    implementation("androidx.profileinstaller:profileinstaller:1.4.1")
 }

@@ -49,6 +49,10 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.requiredSize
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -167,7 +171,10 @@ fun HomeScreen(act: MainActivity) {
                 key = { it }) { i -> if (i < count) PageContent(act, mode, i) else AddPage(mode, ps) }
             // the dots row is also the way into the home menu (tap), so it is reachable even when a page is full
             if (Look.showDots) Row(Modifier.fillMaxWidth().clickable(interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
-                    indication = null) { if (!Ui.edit) Ui.homeMenu = true }.padding(vertical = 6.dp),
+                    indication = null) { if (!Ui.edit) Ui.homeMenu = true }
+                    .semantics(mergeDescendants = true) {
+                        contentDescription = "דף ${ps.currentPage + 1} מתוך $count" + if (!Ui.edit) ", הקש לתפריט הבית" else ""
+                    }.padding(vertical = 6.dp),
                 horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
                 repeat(count) { i ->
                     val on = i == ps.currentPage
@@ -322,7 +329,11 @@ private fun ResizeFrame(r0: WidgetRef, mode: Mode, page: Int, rowPx: Float) {
     // edges: which sides a handle moves (left, top, right, bottom)
     @Composable
     fun BoxScope.Handle(al: Alignment, l: Boolean = false, t: Boolean = false, rt: Boolean = false, b: Boolean = false) {
-        Box(Modifier.align(al).size(30.dp).pointerInput(Unit) {
+        // 48dp touch area around the same 16dp dot, offset so the dot stays where it was
+        val ox = when { l -> (-9).dp; rt -> 9.dp; else -> 0.dp }
+        val oy = when { t -> (-9).dp; b -> 9.dp; else -> 0.dp }
+        Box(Modifier.align(al).offset(x = ox, y = oy).size(48.dp)
+            .semantics { contentDescription = "ידית שינוי גודל הווידג'ט" }.pointerInput(Unit) {
             detectDragGestures(onDragEnd = { commit() }, onDragCancel = { commit() }) { ch, d ->
                 ch.consume()
                 upd { g ->
@@ -356,11 +367,11 @@ private fun ResizeFrame(r0: WidgetRef, mode: Mode, page: Int, rowPx: Float) {
             horizontalArrangement = Arrangement.spacedBy(4.dp)) {
             val ws = Store.pagesOf(mode).getOrNull(page)?.widgets ?: emptyList()
             val idx = ws.indexOfFirst { it.id == r0.id }
-            if (idx > 0) Pill("▲", bg = Color(0x33FFFFFF)) { commit(); Store.moveWidget(mode, page, r0.id, -1) }
-            if (idx in 0 until ws.size - 1) Pill("▼", bg = Color(0x33FFFFFF)) { commit(); Store.moveWidget(mode, page, r0.id, 1) }
+            if (idx > 0) Pill("▲", bg = Color(0x33FFFFFF), desc = "הזזת הווידג'ט למעלה") { commit(); Store.moveWidget(mode, page, r0.id, -1) }
+            if (idx in 0 until ws.size - 1) Pill("▼", bg = Color(0x33FFFFFF), desc = "הזזת הווידג'ט למטה") { commit(); Store.moveWidget(mode, page, r0.id, 1) }
             Pill(if (r0.card) "▣ רקע" else "▢ רקע", bg = Color(0x33FFFFFF)) { Store.toggleWidgetCard(mode, page, r0.id) }
-            Pill("🗑", bg = Color(0x55DC2626)) { Ui.resizing = 0; ResizeState.geom = null; Widgets.remove(mode, page, r0.id) }
-            Pill("✓", bg = Look.accentColor) { commit(); Ui.resizing = 0; ResizeState.geom = null }
+            Pill("🗑", bg = Color(0x55DC2626), desc = "מחיקת הווידג'ט") { Ui.resizing = 0; ResizeState.geom = null; Widgets.remove(mode, page, r0.id) }
+            Pill("✓", bg = Look.accentColor, desc = "סיום שינוי הגודל") { commit(); Ui.resizing = 0; ResizeState.geom = null }
         }
     }
 }
@@ -398,8 +409,12 @@ private fun Header(now: Long, mode: Mode) {
 
 @Composable
 fun RoundBtn(icon: ImageVector, desc: String, bg: Color = Glass, onClick: () -> Unit) {
-    Box(Modifier.size(42.dp).clip(CircleShape).background(bg).clickable(onClick = onClick), contentAlignment = Alignment.Center) {
-        Icon(icon, desc, tint = Color.White, modifier = Modifier.size(22.dp))
+    // 48dp touch area, the drawn circle stays 42dp
+    Box(Modifier.size(48.dp).clip(CircleShape).semantics(mergeDescendants = true) {}.clickable(onClick = onClick),
+        contentAlignment = Alignment.Center) {
+        Box(Modifier.size(42.dp).clip(CircleShape).background(bg), contentAlignment = Alignment.Center) {
+            Icon(icon, desc, tint = Color.White, modifier = Modifier.size(22.dp))
+        }
     }
 }
 
@@ -413,8 +428,17 @@ fun ModeBar(mode: Mode) {
         Seg("🚗  נהיגה", false, Color.Transparent) { Apps.openPackage(c, "com.ilan.carlauncher") }
     }
     val manual = Store.manualMode != null && Store.manualUntil > System.currentTimeMillis()
-    if (Store.auto && manual) Text("נבחר ידנית עד סוף היום · לחץ על המצב השני לחזרה לאוטומטי", color = Soft, fontSize = 11.sp,
-        style = LocalTextStyle.current.copy(shadow = textShadow), modifier = Modifier.padding(top = 4.dp, start = 8.dp))
+    if (Store.auto && manual) {
+        // clear manual state (proposal 17): a chip that says until when, and is itself the way back
+        val until = java.text.SimpleDateFormat("HH:mm", he).format(java.util.Date(Store.manualUntil - 60_000))
+        Row(Modifier.padding(top = 6.dp, start = 4.dp).clip(RoundedCornerShape(16.dp)).background(Glass)
+            .semantics(mergeDescendants = true) { contentDescription = "מצב ידני עד $until, הקש לחזרה לאוטומטי" }
+            .clickable { Store.backToAuto() }.padding(horizontal = 12.dp, vertical = 7.dp),
+            verticalAlignment = Alignment.CenterVertically) {
+            Text("✋ ידני עד $until · חזרה לאוטומטי", color = Color.White, fontSize = 13.sp,
+                style = LocalTextStyle.current.copy(shadow = textShadow))
+        }
+    }
 }
 
 @Composable
@@ -442,7 +466,10 @@ private fun dayLabel(t: Long, now: Long): String {
 @Composable
 fun CalendarCard(now: Long) {
     val c = LocalContext.current
-    val perm = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { Ui.resumed++ }
+    val perm = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        Ui.resumed++
+        if (!granted) Apps.toast(c, "בלי גישה ליומן לא יוצגו אירועים בלו״ז")
+    }
     val bucket = now / 300_000L
     val events by produceState(emptyList<Ev>(), Ui.resumed, bucket) { value = withContext(Dispatchers.IO) { Data.events(c, max = 30, days = 7) } }
     val granted = Data.has(c, Manifest.permission.READ_CALENDAR)
@@ -452,9 +479,11 @@ fun CalendarCard(now: Long) {
             Row(Modifier.fillMaxWidth().clickable { Data.openCalendar(c) }, verticalAlignment = Alignment.CenterVertically) {
                 Icon(Icons.Default.DateRange, null, tint = Accent, modifier = Modifier.size(15.dp))
                 Spacer(Modifier.width(5.dp))
-                Text("הלו״ז" + if (events.size > 1) " · ${events.size} בשבוע הקרוב" else "", color = Soft, fontSize = 12.sp, modifier = Modifier.weight(1f))
-                if (events.size > 1) Text("גלול ↕", color = Soft, fontSize = 11.sp, modifier = Modifier.padding(end = 8.dp))
-                Text("ליומן ›", color = Soft, fontSize = 11.sp)
+                Text("הלו״ז" + if (events.size > 1) " · ${events.size} בשבוע הקרוב" else "", color = Soft, fontSize = 13.sp,
+                    style = LocalTextStyle.current.copy(shadow = textShadow), modifier = Modifier.weight(1f))
+                if (events.size > 1) Text("גלול ↕", color = Soft, fontSize = 13.sp,
+                    style = LocalTextStyle.current.copy(shadow = textShadow), modifier = Modifier.padding(end = 8.dp))
+                Text("ליומן ›", color = Soft, fontSize = 13.sp, style = LocalTextStyle.current.copy(shadow = textShadow))
             }
             val rowH = 50.dp
             when {
@@ -470,12 +499,14 @@ fun CalendarCard(now: Long) {
                                 Box(Modifier.width(3.dp).height(34.dp).clip(RoundedCornerShape(2.dp)).background(if (nowOn) Color(0xFFF97316) else Work))
                                 Spacer(Modifier.width(10.dp))
                                 Column(Modifier.width(62.dp)) {
-                                    Text(if (nowOn) "עכשיו" else dayLabel(e.begin, now), color = Soft, fontSize = 11.sp, maxLines = 1)
+                                    Text(if (nowOn) "עכשיו" else dayLabel(e.begin, now), color = Soft, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                                        style = LocalTextStyle.current.copy(shadow = textShadow))
                                     Text(if (e.allDay) "כל היום" else hm(e.begin), color = if (nowOn) Color(0xFFFDBA74) else Color.White, fontSize = 14.sp)
                                 }
                                 Column(Modifier.weight(1f)) {
                                     Text(e.title, color = Color.White, fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                    if (e.where.isNotBlank()) Text(e.where, color = Soft, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    if (e.where.isNotBlank()) Text(e.where, color = Soft, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                                        style = LocalTextStyle.current.copy(shadow = textShadow))
                                 }
                             }
                         }
@@ -491,15 +522,15 @@ private fun WidgetBox(w: WidgetRef, mode: Mode, page: Int) {
     val info = remember(w.id) { if (w.kind.isEmpty()) Widgets.mgr.getAppWidgetInfo(w.id) else null }
     val title = if (w.kind.isNotEmpty()) Widgets.builtins.firstOrNull { it.first == w.kind }?.second ?: "ווידג'ט" else null
     Column(Modifier.fillMaxSize()) {
-        if (Ui.edit && Ui.resizing == 0) Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(GlassStrong).padding(horizontal = 6.dp),
+        if (Ui.edit && Ui.resizing == 0) Row(Modifier.fillMaxWidth().background(GlassStrong, RoundedCornerShape(14.dp)).padding(horizontal = 6.dp),
             verticalAlignment = Alignment.CenterVertically) {
             Text(title ?: info?.loadLabel(LocalContext.current.packageManager) ?: "ווידג'ט", color = Color.White, fontSize = 13.sp,
                 modifier = Modifier.weight(1f).padding(start = 6.dp), maxLines = 1, overflow = TextOverflow.Ellipsis)
-            SmallBtn("▲") { Store.moveWidget(mode, page, w.id, -1) }
-            SmallBtn("▼") { Store.moveWidget(mode, page, w.id, 1) }
-            SmallBtn("−") { Store.resizeWidget(mode, page, w.id, -30) }
-            SmallBtn("＋") { Store.resizeWidget(mode, page, w.id, 30) }
-            SmallBtn(if (w.card) "▣" else "▢") { Store.toggleWidgetCard(mode, page, w.id) }
+            SmallBtn("▲", "הזזת הווידג'ט למעלה") { Store.moveWidget(mode, page, w.id, -1) }
+            SmallBtn("▼", "הזזת הווידג'ט למטה") { Store.moveWidget(mode, page, w.id, 1) }
+            SmallBtn("−", "הקטנת גובה הווידג'ט") { Store.resizeWidget(mode, page, w.id, -30) }
+            SmallBtn("＋", "הגדלת גובה הווידג'ט") { Store.resizeWidget(mode, page, w.id, 30) }
+            SmallBtn(if (w.card) "▣" else "▢", "רקע לווידג'ט") { Store.toggleWidgetCard(mode, page, w.id) }
             IconButton(onClick = { Widgets.remove(mode, page, w.id) }) { Icon(Icons.Default.Close, "הסרה", tint = Color(0xFFF87171)) }
         }
         val frame = Modifier.fillMaxWidth().weight(1f).clip(Look.cardShape)
@@ -521,9 +552,18 @@ private fun WidgetBox(w: WidgetRef, mode: Mode, page: Int) {
 }
 
 @Composable
-fun SmallBtn(s: String, onClick: () -> Unit) =
-    Box(Modifier.size(36.dp).clip(CircleShape).clickable(onClick = onClick), contentAlignment = Alignment.Center) {
-        Text(s, color = Color.White, fontSize = 17.sp)
+fun SmallBtn(s: String, desc: String? = null, onClick: () -> Unit) =
+    // the row keeps its 36dp height; the touch area overflows to 48dp around the same glyph
+    Box(Modifier.size(36.dp), contentAlignment = Alignment.Center) {
+        Box(Modifier.requiredSize(48.dp).clip(CircleShape)
+            .semantics(mergeDescendants = true) {
+                contentDescription = desc ?: when (s) {
+                    "▲" -> "למעלה"; "▼" -> "למטה"; "−" -> "הפחתה"; "＋", "+" -> "הוספה"
+                    "→" -> "הקודם"; "←" -> "הבא"; else -> s
+                }
+            }.clickable(onClick = onClick), contentAlignment = Alignment.Center) {
+            Text(s, color = Color.White, fontSize = 17.sp)
+        }
     }
 
 @Composable
@@ -534,7 +574,7 @@ private fun FavGrid(mode: Mode, page: Int, apps: List<String>, icon: androidx.co
     Card {
         Column {
             if (keys.none { !Store.isGap(it) }) Text(if (Drag.active) "שחרר כאן כדי להוסיף לדף הזה" else "אין עדיין אפליקציות בדף הזה – הוסף למטה",
-                color = Soft, fontSize = 13.sp, modifier = Modifier.padding(vertical = 18.dp))
+                color = Soft, fontSize = 13.sp, style = LocalTextStyle.current.copy(shadow = textShadow), modifier = Modifier.padding(vertical = 18.dp))
             IconGrid(keys, Store.cols, Slot.P(mode, page), icon, label = true, modifier = Modifier.fillMaxWidth(), extraRowPx = extraRowPx, rowPx = rowPx)
         }
     }
@@ -581,16 +621,29 @@ private fun EditToolbar(mode: Mode) {
     val count = Store.pagesOf(mode).size
     val page = (ps?.currentPage ?: 0).coerceAtMost(count - 1)
     var askDelete by remember { mutableStateOf(false) }
-    Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp).clip(Look.cardShape).background(Look.cardColor(0.2f)).padding(6.dp),
+    Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp).background(Look.cardColor(0.2f), Look.cardShape).padding(6.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp)) {
+    Row(Modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         Text("דף ${page + 1}/$count", color = Color.White, fontSize = 13.sp, modifier = Modifier.padding(horizontal = 6.dp))
-        if (page > 0) SmallBtn("→") { Store.movePage(mode, page, -1) }
-        if (page < count - 1) SmallBtn("←") { Store.movePage(mode, page, 1) }
+        if (page > 0) SmallBtn("→", "הזזת הדף למיקום הקודם") { Store.movePage(mode, page, -1) }
+        if (page < count - 1) SmallBtn("←", "הזזת הדף למיקום הבא") { Store.movePage(mode, page, 1) }
         if (count > 1) Pill(if (Store.mainOf(mode) == page) "⌂ ראשי" else "⌂ קבע כראשי",
             bg = if (Store.mainOf(mode) == page) Look.accentColor.copy(alpha = 0.5f) else Color(0x33FFFFFF)) { Store.setMain(mode, page) }
-        if (count > 1) Pill("🗑", bg = Color(0x55DC2626)) { askDelete = true }
+        if (count > 1) Pill("🗑", bg = Color(0x55DC2626), desc = "מחיקת הדף") { askDelete = true }
         Spacer(Modifier.weight(1f))
         Pill("✓ סיום", bg = Look.accentColor) { Ui.edit = false }
+    }
+    // adding to this page without leaving edit mode (proposal 16);
+    // hidden on the extra "add a page" page, where there is no page to add to yet
+    if ((ps?.currentPage ?: 0) < count) Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        Pill("＋ אפליקציה", Modifier.weight(1f)) { Ui.pick = PickTarget.Fav(mode, page); Ui.screen = Screen.DRAWER }
+        Pill("＋ ווידג'ט", Modifier.weight(1f)) { Ui.widgetMode = mode; Ui.widgetPage = page; Ui.screen = Screen.PICK_WIDGET }
+        Pill("＋ תיקייה", Modifier.weight(1f)) {
+            val fk = Store.newFolder(emptyList(), "תיקייה חדשה")
+            Store.addFav(mode, page, fk); Ui.openFolder = fk
+        }
+    }
     }
     if (askDelete) AlertDialog(onDismissRequest = { askDelete = false }, containerColor = Color(0xFF172033),
         title = { Text("למחוק את דף ${page + 1}?") },
@@ -600,8 +653,10 @@ private fun EditToolbar(mode: Mode) {
 }
 
 @Composable
-fun Pill(s: String, modifier: Modifier = Modifier, bg: Color = Color(0x33FFFFFF), onClick: () -> Unit) =
-    Box(modifier.clip(RoundedCornerShape(18.dp)).background(bg).clickable(onClick = onClick).padding(vertical = 10.dp, horizontal = 12.dp),
+fun Pill(s: String, modifier: Modifier = Modifier, bg: Color = Color(0x33FFFFFF), desc: String? = null, onClick: () -> Unit) =
+    Box(modifier.clip(RoundedCornerShape(18.dp)).background(bg)
+        .then(if (desc != null) Modifier.semantics(mergeDescendants = true) { contentDescription = desc } else Modifier)
+        .clickable(onClick = onClick).padding(vertical = 10.dp, horizontal = 12.dp),
         contentAlignment = Alignment.Center) { Text(s, color = Color.White, fontSize = 14.sp, maxLines = 1) }
 
 @Composable
@@ -612,7 +667,10 @@ private fun Dock() {
         .padding(horizontal = 12.dp, vertical = 8.dp)) {
         if (Look.showSearch) {
             Row(Modifier.fillMaxWidth().clip(Look.cardShape).background(Glass)
-                .clickable { Ui.pick = null; Ui.screen = Screen.DRAWER }.padding(horizontal = 16.dp, vertical = 10.dp),
+                // tapping "search" means typing: open the drawer with the keyboard up (swipe-up stays keyboard-free)
+                .clickable { Ui.pick = null; Ui.searchFocus++; Ui.screen = Screen.DRAWER }
+                .semantics(mergeDescendants = true) { contentDescription = "חיפוש אפליקציות ואנשי קשר, הקש כדי לחפש" }
+                .padding(horizontal = 16.dp, vertical = 10.dp),
                 verticalAlignment = Alignment.CenterVertically) {
                 Icon(Icons.Default.Search, null, tint = Soft, modifier = Modifier.size(20.dp))
                 Spacer(Modifier.width(8.dp))

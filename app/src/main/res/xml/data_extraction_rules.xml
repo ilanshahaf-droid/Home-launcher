@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Stage 2: same exclusions for cloud backup and for device-to-device transfer.
+     The layout/design prefs (home, look, usage, history) stay included on
+     purpose, for easy restore; Ilan can change that decision here. -->
+<data-extraction-rules>
+    <cloud-backup>
+        <exclude domain="sharedpref" path="cloud.xml" />
+        <exclude domain="file" path="last-crash.txt" />
+        <exclude domain="file" path="apps.json" />
+    </cloud-backup>
+    <device-transfer>
+        <exclude domain="sharedpref" path="cloud.xml" />
+        <exclude domain="file" path="last-crash.txt" />
+        <exclude domain="file" path="apps.json" />
+    </device-transfer>
+</data-extraction-rules>

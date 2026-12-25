@@ -19,6 +19,8 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
@@ -32,11 +34,14 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material3.Icon
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
@@ -63,6 +68,22 @@ private val dayNames = mapOf(
     Calendar.THURSDAY to "ה׳", Calendar.FRIDAY to "ו׳", Calendar.SATURDAY to "ש׳")
 private fun hhmm(m: Int) = "%02d:%02d".format(m / 60, m % 60)
 
+/** "היום 21:40" / "אתמול 21:40" / "12.12 21:40" for the backup status line */
+private fun whenText(t: Long): String {
+    val cal = Calendar.getInstance(); val day = Calendar.getInstance().apply { timeInMillis = t }
+    val sameDay = cal.get(Calendar.YEAR) == day.get(Calendar.YEAR) &&
+        cal.get(Calendar.DAY_OF_YEAR) == day.get(Calendar.DAY_OF_YEAR)
+    cal.add(Calendar.DAY_OF_YEAR, -1)
+    val yesterday = cal.get(Calendar.YEAR) == day.get(Calendar.YEAR) &&
+        cal.get(Calendar.DAY_OF_YEAR) == day.get(Calendar.DAY_OF_YEAR)
+    val hm = android.text.format.DateFormat.format("HH:mm", t)
+    return when {
+        sameDay -> "היום $hm"
+        yesterday -> "אתמול $hm"
+        else -> android.text.format.DateFormat.format("dd.MM HH:mm", t).toString()
+    }
+}
+
 @Composable
 private fun Box2(content: @Composable () -> Unit) =
     Box(Modifier.fillMaxWidth().padding(vertical = 4.dp).clip(RoundedCornerShape(18.dp)).background(Color(0x1FFFFFFF)).padding(14.dp)) { content() }
@@ -72,7 +93,7 @@ private fun ToggleRow(title: String, sub: String? = null, checked: Boolean, onCh
     Row(verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
             Text(title, color = Color.White, fontSize = 15.sp)
-            if (sub != null) Text(sub, color = Soft, fontSize = 12.sp)
+            if (sub != null) Text(sub, color = Soft, fontSize = 13.sp)
         }
         Switch(checked = checked, onCheckedChange = onChange)
     }
@@ -109,16 +130,20 @@ fun SettingsScreen() {
         }.onFailure { Apps.toast(c, "הקובץ לא תקין") }
     }
 
+    LaunchedEffect(Unit) { Updates.checkIfDue(c) }
     var cat by remember { mutableStateOf(0) }       // 0 = the list of topics
+    var setQuery by remember { mutableStateOf("") } // search inside the settings (proposal 12)
     androidx.activity.compose.BackHandler(enabled = cat != 0) { cat = 0 }
     Column(Modifier.fillMaxSize().background(GlassStrong).statusBarsPadding().navigationBarsPadding().imePadding()) {
         Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
-            if (cat != 0) Box(Modifier.size(40.dp).clip(CircleShape).clickable { cat = 0 }, contentAlignment = Alignment.Center) {
+            if (cat != 0) Box(Modifier.size(48.dp).clip(CircleShape)
+                .semantics(mergeDescendants = true) { contentDescription = "חזרה לרשימת ההגדרות" }
+                .clickable { cat = 0 }, contentAlignment = Alignment.Center) {
                 Text("→", color = Color.White, fontSize = 22.sp)
             }
             Text(if (cat == 0) "הגדרות · הבית שלי" else SettingsCats.first { it.id == cat }.let { it.icon + "  " + it.title },
                 color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f).padding(start = 6.dp))
-            Pill("💾 שמירה", bg = Look.accentColor) {
+            Pill("סיום ✓", bg = Look.accentColor) {
                 val ok = Store.saveNow() && Look.saveNow()
                 Apps.toast(c, if (ok) "השינויים נשמרו ✓" else "השמירה נכשלה – נסה שוב"); if (ok) Ui.home()
             }
@@ -128,9 +153,30 @@ fun SettingsScreen() {
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 14.dp)) {
             when (cat) {
                 0 -> {
-                    // the main list: one row per topic
+                    // search inside the settings: type a setting's name, tap to jump to its screen
                     Spacer(Modifier.height(4.dp))
-                    SettingsCats.forEach { cc ->
+                    OutlinedTextField(setQuery, { setQuery = it }, singleLine = true,
+                        label = { Text("חיפוש הגדרה") }, placeholder = { Text("למשל: טפט, מחוות, גיבוי…") },
+                        modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp))
+                    val q = setQuery.trim()
+                    if (q.isNotEmpty()) {
+                        val hits = SettingsIndex.filter { e ->
+                            e.title.contains(q, ignoreCase = true) || e.keywords.contains(q, ignoreCase = true)
+                        }
+                        if (hits.isEmpty()) Text("לא נמצאו הגדרות ל\u201d$q\u201d", color = Soft, fontSize = 14.sp,
+                            modifier = Modifier.padding(vertical = 12.dp))
+                        hits.forEach { e ->
+                            Row(Modifier.fillMaxWidth().padding(vertical = 4.dp).clip(RoundedCornerShape(18.dp)).background(Color(0x14FFFFFF))
+                                .clickable { setQuery = ""; if (e.cat == 2) Ui.screen = Screen.DESIGN else cat = e.cat }
+                                .padding(horizontal = 14.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                                Column(Modifier.weight(1f)) {
+                                    Text(e.title, color = Color.White, fontSize = 15.sp)
+                                    Text(SettingsCats.first { it.id == e.cat }.title, color = Soft, fontSize = 13.sp)
+                                }
+                                Text("‹", color = Soft, fontSize = 22.sp)
+                            }
+                        }
+                    } else SettingsCats.forEach { cc ->
                         if (cc.id == 8 && CrashLog.text() == null) return@forEach
                         Row(Modifier.fillMaxWidth().padding(vertical = 4.dp).clip(RoundedCornerShape(18.dp)).background(Color(0x14FFFFFF))
                             .clickable { if (cc.id == 2) Ui.screen = Screen.DESIGN else cat = cc.id }.padding(horizontal = 14.dp, vertical = 14.dp),
@@ -139,10 +185,40 @@ fun SettingsScreen() {
                             Spacer(Modifier.width(14.dp))
                             Column(Modifier.weight(1f)) {
                                 Text(cc.title, color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Bold)
-                                Text(cc.sub, color = Soft, fontSize = 12.sp, maxLines = 2)
+                                Text(cc.sub, color = Soft, fontSize = 13.sp, maxLines = 2)
+                            }
+                            if (cc.id == 6 && Updates.available.isNotEmpty()) {
+                                Box(Modifier.size(26.dp).clip(CircleShape).background(Color(0xFFF97316))
+                                    .semantics(mergeDescendants = true) {
+                                        contentDescription = "${Updates.available.size} עדכונים זמינים"
+                                    }, contentAlignment = Alignment.Center) {
+                                    Text("${Updates.available.size}", color = Color.White, fontSize = 14.sp,
+                                        fontWeight = FontWeight.Bold)
+                                }
+                                Spacer(Modifier.width(8.dp))
                             }
                             Text("‹", color = Soft, fontSize = 22.sp)
                         }
+                    }
+                    // backup status, visible without entering the backup screen (proposal 21)
+                    Spacer(Modifier.height(10.dp))
+                    val failed = Cloud.lastFailed > Cloud.lastSaved && Cloud.lastFailed > 0L
+                    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp))
+                        .background(if (failed) Color(0x33DC2626) else Color(0x14FFFFFF))
+                        .clickable {
+                            if (failed || Cloud.lastSaved == 0L) Cloud.backup(force = true) { ok ->
+                                Apps.toast(c, if (ok) "גובה לענן ✓" else "הגיבוי נכשל – בדוק חיבור")
+                            } else cat = 7
+                        }.padding(horizontal = 14.dp, vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically) {
+                        Text(when {
+                            Cloud.busy -> "☁️  מגבה לענן…"
+                            failed -> "☁️  הגיבוי האחרון נכשל (${whenText(Cloud.lastFailed)}) – הקש לניסיון חוזר"
+                            Cloud.lastSaved == 0L -> "☁️  עוד לא גובה לענן – הקש לגיבוי"
+                            else -> "☁️  גיבוי אחרון: ${whenText(Cloud.lastSaved)} ✓"
+                        }, color = if (failed) Color(0xFFFCA5A5) else Soft, fontSize = 14.sp,
+                            modifier = Modifier.weight(1f))
+                        Text("‹", color = Soft, fontSize = 22.sp)
                     }
                 }
                 1 -> {
@@ -221,7 +297,7 @@ fun SettingsScreen() {
                     ToggleRow("שתי אצבעות למעלה – חיפוש", checked = Look.gTwoUp) { set { Look.gTwoUp = it } }
                     ToggleRow("שתי אצבעות למטה – התראות", checked = Look.gTwoDown) { set { Look.gTwoDown = it } }
                     ToggleRow("צביטה – תפריט ההוספה וההגדרות", checked = Look.gPinch) { set { Look.gPinch = it } }
-                    ToggleRow("החלקה למעלה על סמל עם התראה – הצגת ההתראה", checked = Look.notifPreview) { set { Look.notifPreview = it } }
+                    ToggleRow("החלקה למעלה על סמל עם התראה – הצגת ההתראה", checked = Look.notifPreview) { set { Look.notifPreview = it; if (!it) Notifs.last.clear() } }
                     ToggleRow("אפליקציות מוצעות במגירה (לפי השעה)", checked = Look.suggest) { set { Look.suggest = it } }
                 }
             }
@@ -305,28 +381,76 @@ fun SettingsScreen() {
             Box2 {
                 var restoreCode by remember { mutableStateOf("") }
                 var askRestore by remember { mutableStateOf<JSONObject?>(null) }
-                val cb = androidx.compose.ui.platform.LocalClipboardManager.current
+                var showCode by remember { mutableStateOf(false) }
+                var askNewCode by remember { mutableStateOf(false) }
+                var renewing by remember { mutableStateOf(false) }
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     ToggleRow("גיבוי אוטומטי", "בכל יציאה מדף הבית, רק אם משהו השתנה", checked = Look.cloudAuto) { Look.cloudAuto = it; Look.save() }
+                    Text("הגיבוי מוצפן בטלפון לפני השליחה לענן – בשרת נשמר רק קובץ מוצפן, והמפתח הוא הקוד שלך.", color = Soft, fontSize = 13.sp)
                     Text("הקוד שלך (שמור אותו – איתו משחזרים בטלפון חדש):", color = Soft, fontSize = 13.sp)
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(Cloud.code, color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
-                        Pill("העתקה") { cb.setText(androidx.compose.ui.text.AnnotatedString(Cloud.code)); Apps.toast(c, "הקוד הועתק") }
+                    Text(if (showCode) Cloud.code else "••••-••••-••••-••••", color = Color.White, fontSize = 17.sp,
+                        fontWeight = FontWeight.Bold)
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Pill(if (showCode) "הסתרה" else "הצגה", Modifier.weight(1f)) { showCode = !showCode }
+                        Pill("העתקה", Modifier.weight(1f)) {
+                            // mark the copy as sensitive so Android 13+ hides it in the clipboard preview
+                            val clip = android.content.ClipData.newPlainText("קוד גיבוי", Cloud.code)
+                            if (android.os.Build.VERSION.SDK_INT >= 33) {
+                                clip.description.extras = android.os.PersistableBundle().apply {
+                                    putBoolean(android.content.ClipDescription.EXTRA_IS_SENSITIVE, true)
+                                }
+                            }
+                            val cm = c.getSystemService(android.content.ClipboardManager::class.java)
+                            cm?.setPrimaryClip(clip)
+                            Apps.toast(c, "הקוד הועתק")
+                        }
+                        Pill(if (renewing) "מחדש…" else "קוד חדש", Modifier.weight(1f)) {
+                            if (!renewing) askNewCode = true
+                        }
                     }
-                    Text(if (Cloud.busy) "מגבה…" else if (Cloud.lastSaved == 0L) "עוד לא גובה"
-                        else "גיבוי אחרון: " + android.text.format.DateFormat.format("dd.MM HH:mm", Cloud.lastSaved), color = Soft, fontSize = 13.sp)
-                    Pill("גיבוי עכשיו", bg = Accent) { Cloud.backup(force = true) { ok -> Apps.toast(c, if (ok) "גובה לענן ✓" else "הגיבוי נכשל – בדוק חיבור") } }
+                    Text(when {
+                        renewing -> "יוצר קוד חדש ומגבה לענן…"
+                        Cloud.busy -> "מגבה…"
+                        Cloud.lastFailed > Cloud.lastSaved && Cloud.lastFailed > 0L ->
+                            "הגיבוי האחרון נכשל (${whenText(Cloud.lastFailed)}) – בדוק חיבור ונסה שוב"
+                        Cloud.lastSaved == 0L -> "עוד לא גובה"
+                        else -> "גיבוי אחרון: ${whenText(Cloud.lastSaved)} ✓"
+                    }, color = if (Cloud.lastFailed > Cloud.lastSaved) Color(0xFFFCA5A5) else Soft, fontSize = 13.sp)
+                    Pill("גיבוי עכשיו", bg = Accent) { if (!renewing) Cloud.backup(force = true) { ok -> Apps.toast(c, if (ok) "גובה לענן ✓" else "הגיבוי נכשל – בדוק חיבור") } }
                     androidx.compose.material3.OutlinedTextField(restoreCode, { restoreCode = it.uppercase() }, singleLine = true,
                         label = { Text("שחזור מקוד") }, modifier = Modifier.fillMaxWidth())
                     Pill("שחזור") {
-                        val code = restoreCode.ifBlank { Cloud.code }
-                        Cloud.load(code) { j -> if (j == null) Apps.toast(c, "לא נמצא גיבוי לקוד הזה") else askRestore = j }
+                        if (!renewing) {
+                            val code = restoreCode.ifBlank { Cloud.code }
+                            Cloud.load(code) { j, err -> if (j == null) Apps.toast(c, err ?: "לא נמצא גיבוי לקוד הזה") else askRestore = j }
+                        }
                     }
                 }
+                if (askNewCode) {
+                    androidx.compose.material3.AlertDialog(onDismissRequest = { askNewCode = false }, containerColor = Color(0xFF172033),
+                        title = { Text("ליצור קוד חדש?") },
+                        text = { Text("ייווצר קוד חדש, והגיבוי יעלה לענן תחת הקוד החדש. רק אחרי שההעלאה תצליח, הקוד החדש יחליף את הקוד הנוכחי בטלפון הזה. אם ההעלאה תיכשל, שום דבר לא ישתנה. הגיבוי הישן יישאר בשרת תחת הקוד הישן עד שיימחק משם.") },
+                        confirmButton = { androidx.compose.material3.TextButton(onClick = {
+                            askNewCode = false
+                            if (!renewing) {
+                                renewing = true; showCode = false
+                                val started = Cloud.renewCode { ok ->
+                                    renewing = false
+                                    if (ok) { restoreCode = ""; Apps.toast(c, "נוצר קוד חדש ✓ רשום אותו מחוץ לטלפון") }
+                                    else Apps.toast(c, "חידוש הקוד נכשל – הקוד הנוכחי נשאר כמו שהיה")
+                                }
+                                if (!started) { renewing = false; Apps.toast(c, "גיבוי אחר מתבצע כרגע – נסה שוב בעוד רגע") }
+                            }
+                        }) { Text("יצירת קוד חדש") } },
+                        dismissButton = { androidx.compose.material3.TextButton(onClick = { askNewCode = false }) { Text("ביטול") } })
+                }
                 askRestore?.let { j ->
+                    val otherCode = restoreCode.isNotBlank() &&
+                        CloudCrypto.canonicalCode(restoreCode) != CloudCrypto.canonicalCode(Cloud.code)
                     androidx.compose.material3.AlertDialog(onDismissRequest = { askRestore = null }, containerColor = Color(0xFF172033),
                         title = { Text("לשחזר את הגיבוי?") },
-                        text = { Text("הסידור והעיצוב יוחלפו בגיבוי. הווידג'טים שבטלפון הזה יישארו.") },
+                        text = { Text("הסידור והעיצוב יוחלפו בגיבוי. הווידג'טים שבטלפון הזה יישארו." +
+                            if (otherCode) " שים לב: הקוד שהקלדת יהפוך לקוד הנוכחי של הטלפון הזה." else "") },
                         confirmButton = { androidx.compose.material3.TextButton(onClick = {
                             Store.load(j, keepWidgets = true); Store.save()
                             j.optJSONObject("look")?.let { Look.load(it); Look.save() }
@@ -344,7 +468,7 @@ fun SettingsScreen() {
                 Box2 {
                     val cbC = androidx.compose.ui.platform.LocalClipboardManager.current
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text(log.lineSequence().take(3).joinToString("\n"), color = Soft, fontSize = 12.sp, maxLines = 3)
+                        Text(log.lineSequence().take(3).joinToString("\n"), color = Soft, fontSize = 13.sp, maxLines = 3)
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             Pill("העתקה (לשלוח לClaude)", Modifier.weight(1f), bg = Accent) { cbC.setText(androidx.compose.ui.text.AnnotatedString(log)); Apps.toast(c, "הועתק") }
                             Pill("ניקוי") { CrashLog.clear(); Apps.toast(c, "נוקה") }
@@ -366,7 +490,7 @@ fun SettingsScreen() {
                     confirmButton = { androidx.compose.material3.TextButton(onClick = { importReport = null; Ui.home() }) { Text("למסך הבית") } })
             }
             val ver = remember { runCatching { c.packageManager.getPackageInfo(c.packageName, 0).versionName }.getOrNull() ?: "" }
-            Text("הבית שלי · גרסה $ver", color = Soft, fontSize = 12.sp, modifier = Modifier.padding(vertical = 20.dp).align(Alignment.CenterHorizontally))
+            Text("הבית שלי · גרסה $ver", color = Soft, fontSize = 13.sp, modifier = Modifier.padding(vertical = 20.dp).align(Alignment.CenterHorizontally))
         }
     }
 }
@@ -374,17 +498,30 @@ fun SettingsScreen() {
 @Composable
 private fun RuleRow(i: Int, r: Rule) {
     fun set(n: Rule) = Store.updateRules(Store.rules.toMutableList().also { it[i] = n })
+    val c = LocalContext.current
+    var dayMenu by remember { mutableStateOf(false) }
+    val weekdays = listOf(Calendar.SUNDAY, Calendar.MONDAY, Calendar.TUESDAY, Calendar.WEDNESDAY, Calendar.THURSDAY)
+    val covered = weekdays.all { d -> Store.rules.any { it.day == d && it.from == r.from && it.to == r.to && it.label == r.label } }
     Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(Color(0x14FFFFFF)).padding(8.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Pill("יום ${dayNames[r.day] ?: "?"}") { set(r.copy(day = if (r.day >= Calendar.SATURDAY) Calendar.SUNDAY else r.day + 1)) }
+            Box {
+                Pill("יום ${dayNames[r.day] ?: "?"} ▾") { dayMenu = true }
+                DropdownMenu(expanded = dayMenu, onDismissRequest = { dayMenu = false }) {
+                    listOf("ראשון", "שני", "שלישי", "רביעי", "חמישי", "שישי", "שבת").forEachIndexed { j, name ->
+                        DropdownMenuItem(
+                            text = { Text("יום $name" + if (r.day == j + 1) "  ✓" else "") },
+                            onClick = { dayMenu = false; set(r.copy(day = j + 1)) })
+                    }
+                }
+            }
             Spacer(Modifier.width(6.dp))
-            SmallBtn("−") { set(r.copy(from = (r.from - 30).coerceAtLeast(0))) }
+            SmallBtn("−", "הפחתת חצי שעה מתחילת העבודה") { set(r.copy(from = (r.from - 30).coerceAtLeast(0))) }
             Text(hhmm(r.from), color = Color.White, fontSize = 14.sp)
-            SmallBtn("+") { set(r.copy(from = (r.from + 30).coerceAtMost(r.to - 30))) }
+            SmallBtn("+", "הוספת חצי שעה לתחילת העבודה") { set(r.copy(from = (r.from + 30).coerceAtMost(r.to - 30))) }
             Text("–", color = Soft)
-            SmallBtn("−") { set(r.copy(to = (r.to - 30).coerceAtLeast(r.from + 30))) }
+            SmallBtn("−", "הפחתת חצי שעה מסוף העבודה") { set(r.copy(to = (r.to - 30).coerceAtLeast(r.from + 30))) }
             Text(hhmm(r.to), color = Color.White, fontSize = 14.sp)
-            SmallBtn("+") { set(r.copy(to = (r.to + 30).coerceAtMost(24 * 60))) }
+            SmallBtn("+", "הוספת חצי שעה לסוף העבודה") { set(r.copy(to = (r.to + 30).coerceAtMost(24 * 60))) }
             Spacer(Modifier.weight(1f))
             IconButton(onClick = { Store.updateRules(Store.rules.filterIndexed { j, _ -> j != i }) }) {
                 Icon(Icons.Default.Delete, "מחיקה", tint = Color(0xFFF87171))
@@ -393,37 +530,82 @@ private fun RuleRow(i: Int, r: Rule) {
         var label by remember(i, r.label) { mutableStateOf(r.label) }
         OutlinedTextField(value = label, onValueChange = { label = it; set(r.copy(label = it)) }, singleLine = true,
             label = { Text("שם (יופיע בראש המסך)") }, modifier = Modifier.fillMaxWidth())
+        if (!covered) Pill("שכפול לימים א׳–ה׳", Modifier.padding(top = 6.dp)) {
+            val add = weekdays
+                .filter { d -> Store.rules.none { it.day == d && it.from == r.from && it.to == r.to && it.label == r.label } }
+                .map { d -> r.copy(day = d) }
+            Store.updateRules((Store.rules + add).sortedWith(compareBy({ it.day }, { it.from })))
+            Apps.toast(c, "שוכפל לימים א׳–ה׳ ✓")
+        }
     }
 }
 
-/** List of all widgets on the phone, Ilan's own apps first */
+/** One widget in the picker, with its names resolved once (search + grouping, proposal 15) */
+private class WidgetEntry(val info: AppWidgetProviderInfo, val app: String, val label: String)
+
+/** List of all widgets on the phone, Ilan's own apps first; searchable, grouped by app when searching */
 @Composable
 fun WidgetPicker(act: MainActivity) {
     val c = LocalContext.current
-    val list by produceState(emptyList<AppWidgetProviderInfo>()) { value = withContext(Dispatchers.IO) { Widgets.providers(c) } }
-    Column(Modifier.fillMaxSize().background(GlassStrong).statusBarsPadding().navigationBarsPadding()) {
+    val list by produceState(emptyList<WidgetEntry>()) {
+        value = withContext(Dispatchers.IO) {
+            Widgets.providers(c).map { info ->
+                WidgetEntry(info, Widgets.appLabel(c, info.provider.packageName),
+                    runCatching { info.loadLabel(c.packageManager) }.getOrDefault(info.provider.className))
+            }
+        }
+    }
+    var query by remember { mutableStateOf("") }
+    val q = query.trim()
+    val builtins = Widgets.builtins.filter { q.isEmpty() || it.second.contains(q, ignoreCase = true) }
+    val shown = if (q.isEmpty()) list else list.filter { e ->
+        e.app.contains(q, ignoreCase = true) || e.label.contains(q, ignoreCase = true) ||
+            e.info.provider.packageName.contains(q, ignoreCase = true)
+    }
+    fun pick(info: AppWidgetProviderInfo, label: String) {
+        val d = c.resources.displayMetrics.density
+        val small = info.minWidth / d <= 110 && info.minHeight / d <= 110
+        Ui.home()
+        if (small) {
+            // a 1×1 widget (a button) sits in the app grid like an icon
+            val key = "p1:${info.provider.packageName}/${info.provider.className.substringAfterLast('.')}|$label"
+            Store.addFav(Ui.widgetMode, Ui.widgetPage, key)
+            Widgets.addCell(act, info, key)
+        } else { Ui.edit = true; Widgets.add(act, info, Ui.widgetMode, Ui.widgetPage) }
+    }
+    Column(Modifier.fillMaxSize().background(GlassStrong).statusBarsPadding().navigationBarsPadding().imePadding()) {
         Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
             Text("הוספת ווידג'ט למסך ה${Ui.widgetMode.title} · דף ${Ui.widgetPage + 1}", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold,
                 modifier = Modifier.weight(1f).padding(start = 6.dp))
             RoundBtn(Icons.Default.Close, "סגירה") { Ui.home() }
         }
+        OutlinedTextField(query, { query = it }, singleLine = true,
+            label = { Text("חיפוש ווידג'ט") }, placeholder = { Text("שם אפליקציה או ווידג'ט…") },
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp))
         LazyColumn(Modifier.fillMaxSize().padding(horizontal = 12.dp)) {
-            item { SectionTitle("ווידג'טים של הבית שלי") }
-            items(Widgets.builtins.size) { bi ->
-                val (kind, label) = Widgets.builtins[bi]
-                Row(Modifier.fillMaxWidth().padding(vertical = 4.dp).clip(RoundedCornerShape(16.dp)).background(Color(0x1FFFFFFF))
-                    .clickable { Widgets.addBuiltin(kind, Ui.widgetMode, Ui.widgetPage); Ui.home() }.padding(14.dp),
-                    verticalAlignment = Alignment.CenterVertically) {
-                    Text(when (kind) { "clock" -> "🕘"; "agenda" -> "📅"; "battery" -> "🔋"; "modes" -> "🔀"; "schedule" -> "🗓"; else -> "📝" }, fontSize = 30.sp)
-                    Spacer(Modifier.width(14.dp))
-                    Text(label, color = Color.White, fontSize = 15.sp)
+            if (builtins.isNotEmpty()) {
+                item { SectionTitle("ווידג'טים של הבית שלי") }
+                items(builtins.size) { bi ->
+                    val (kind, label) = builtins[bi]
+                    Row(Modifier.fillMaxWidth().padding(vertical = 4.dp).clip(RoundedCornerShape(16.dp)).background(Color(0x1FFFFFFF))
+                        .clickable { Widgets.addBuiltin(kind, Ui.widgetMode, Ui.widgetPage); Ui.home() }.padding(14.dp),
+                        verticalAlignment = Alignment.CenterVertically) {
+                        Text(when (kind) { "clock" -> "🕘"; "agenda" -> "📅"; "battery" -> "🔋"; "modes" -> "🔀"; "schedule" -> "🗓"; else -> "📝" }, fontSize = 30.sp)
+                        Spacer(Modifier.width(14.dp))
+                        Text(label, color = Color.White, fontSize = 15.sp)
+                    }
                 }
             }
-            val firstOther = list.indexOfFirst { !it.provider.packageName.startsWith("com.ilan.") }
-            items(list.size, key = { list[it].provider.flattenToString() }) { idx ->
-                val info = list[idx]
-                if (idx == 0 && firstOther != 0) SectionTitle("הווידג'טים שלי")
-                if (idx == firstOther) SectionTitle("ווידג'טים של אפליקציות אחרות")
+            val firstOther = shown.indexOfFirst { !it.info.provider.packageName.startsWith("com.ilan.") }
+            items(shown.size, key = { shown[it].info.provider.flattenToString() }) { idx ->
+                val e = shown[idx]; val info = e.info
+                if (q.isEmpty()) {
+                    if (idx == 0 && firstOther != 0) SectionTitle("הווידג'טים שלי")
+                    if (idx == firstOther) SectionTitle("ווידג'טים של אפליקציות אחרות")
+                } else if (idx == 0 || shown[idx - 1].info.provider.packageName != info.provider.packageName) {
+                    // searching: one header per app, its widgets under it
+                    SectionTitle(e.app)
+                }
                 val prev by produceState<ImageBitmap?>(null, info) {
                     value = withContext(Dispatchers.IO) {
                         runCatching {
@@ -435,29 +617,23 @@ fun WidgetPicker(act: MainActivity) {
                     }
                 }
                 Row(Modifier.fillMaxWidth().padding(vertical = 4.dp).clip(RoundedCornerShape(16.dp)).background(Color(0x1FFFFFFF))
-                    .clickable {
-                        val d = c.resources.displayMetrics.density
-                        val small = info.minWidth / d <= 110 && info.minHeight / d <= 110
-                        Ui.home()
-                        if (small) {
-                            // a 1×1 widget (a button) sits in the app grid like an icon
-                            val key = "p1:${info.provider.packageName}/${info.provider.className.substringAfterLast('.')}|${info.loadLabel(c.packageManager)}"
-                            Store.addFav(Ui.widgetMode, Ui.widgetPage, key)
-                            Widgets.addCell(act, info, key)
-                        } else { Ui.edit = true; Widgets.add(act, info, Ui.widgetMode, Ui.widgetPage) }
-                    }.padding(10.dp),
+                    .clickable { pick(info, e.label) }.padding(10.dp),
                     verticalAlignment = Alignment.CenterVertically) {
                     Box(Modifier.size(72.dp), contentAlignment = Alignment.Center) {
                         prev?.let { Image(it, null, Modifier.size(72.dp)) }
                     }
                     Spacer(Modifier.width(12.dp))
                     Column(Modifier.weight(1f)) {
-                        Text(Widgets.appLabel(c, info.provider.packageName), color = Soft, fontSize = 12.sp)
-                        Text(info.loadLabel(c.packageManager), color = Color.White, fontSize = 15.sp)
+                        if (q.isEmpty()) Text(e.app, color = Soft, fontSize = 13.sp)
+                        Text(e.label, color = Color.White, fontSize = 15.sp)
                         val d = c.resources.displayMetrics.density
-                        Text("${(info.minWidth / d).toInt()}×${(info.minHeight / d).toInt()}dp", color = Soft, fontSize = 11.sp)
+                        Text("${(info.minWidth / d).toInt()}×${(info.minHeight / d).toInt()}dp", color = Soft, fontSize = 13.sp)
                     }
                 }
+            }
+            if (q.isNotEmpty() && builtins.isEmpty() && shown.isEmpty()) item {
+                Text("לא נמצאו ווידג'טים ל\u201d$q\u201d", color = Soft, fontSize = 14.sp,
+                    modifier = Modifier.padding(vertical = 16.dp))
             }
             item { Spacer(Modifier.height(30.dp)) }
         }
@@ -475,4 +651,48 @@ val SettingsCats = listOf(
     SettingsCat(6, "⬇️", "עדכונים", "גרסאות חדשות של האפליקציות שלי", 0xFF1C7ED6),
     SettingsCat(7, "💾", "גיבוי ושחזור", "קובץ, ענן, חזרה לסידור קודם", 0xFF2F9E44),
     SettingsCat(8, "⚠️", "קריסה אחרונה", "פרטי התקלה לשליחה", 0xFFC92A2A),
+)
+
+/** One searchable setting: its name, extra words to find it by, and the category screen it lives on (2 = design) */
+class SettingsEntry(val title: String, val keywords: String, val cat: Int)
+val SettingsIndex = listOf(
+    // דף הבית ותצוגה (1)
+    SettingsEntry("אפליקציית דף הבית", "מסך בית ברירת מחדל לאונצר", 1),
+    SettingsEntry("שטח פנוי בדף", "ריווח שורות סמלים למטה", 1),
+    SettingsEntry("פס הניווט התחתון", "ניווט לבן שחור כפתורים", 1),
+    SettingsEntry("שורות בדף", "שורות גובה", 1),
+    SettingsEntry("אפליקציות בשורה", "עמודות רוחב", 1),
+    SettingsEntry("הלו״ז במסך הבית / העבודה", "יומן אירועים לוז", 1),
+    // עיצוב (2)
+    SettingsEntry("ערכות מוכנות", "ערכת נושא מראה", 2),
+    SettingsEntry("גופן", "פונט אותיות", 2),
+    SettingsEntry("סמלים: צורה וגודל", "אייקונים עיגול מרובע", 2),
+    SettingsEntry("רקע וטפט", "טפט תמונה צבע רקע", 2),
+    SettingsEntry("כרטיסים ושדות", "שקיפות כרטיס", 2),
+    SettingsEntry("צבע הדגשה", "צבע ראשי מבטא", 2),
+    SettingsEntry("שעון וברכה במסך הבית", "שעה תאריך בוקר טוב", 2),
+    SettingsEntry("מספרים על הסמלים (תגי התראות)", "תגים התראות מספר", 2),
+    SettingsEntry("תיקיות: צורה, מסגרת וגוון", "תיקייה צבע", 2),
+    SettingsEntry("אפליקציות בשורה בתיקייה", "תיקייה עמודות", 2),
+    SettingsEntry("מה מוצג במסך", "חיפוש סרגל נקודות מצב", 2),
+    // מצב עבודה / בית (3)
+    SettingsEntry("מעבר אוטומטי לפי הלו״ז", "עבודה שעות אוטומטי", 3),
+    SettingsEntry("שעות עבודה", "ימים שעות כללים", 3),
+    // מחוות (4)
+    SettingsEntry("החלקה למטה – התראות", "מחווה התראות", 4),
+    SettingsEntry("הקשה כפולה – כיבוי מסך", "נעילה נגישות כיבוי", 4),
+    SettingsEntry("שתי אצבעות למעלה – חיפוש", "מחווה חיפוש", 4),
+    SettingsEntry("שתי אצבעות למטה – התראות", "מחווה התראות", 4),
+    SettingsEntry("צביטה – תפריט ההוספה", "מחווה תפריט", 4),
+    SettingsEntry("החלקה למעלה על סמל – הצגת התראה", "תצוגת התראה", 4),
+    SettingsEntry("אפליקציות מוצעות במגירה", "הצעות מגירה שעה", 4),
+    // אפליקציות מוסתרות (5)
+    SettingsEntry("אפליקציות מוסתרות", "הסתרה הצגה מגירה", 5),
+    // עדכונים (6)
+    SettingsEntry("עדכונים לאפליקציות שלי", "גרסה חדשה הורדה", 6),
+    // גיבוי ושחזור (7)
+    SettingsEntry("שמירה לקובץ / שחזור מקובץ", "קובץ ייצוא ייבוא", 7),
+    SettingsEntry("שחזור סידור קודם", "היסטוריה ביטול חזרה", 7),
+    SettingsEntry("גיבוי לענן וקוד שחזור", "ענן קוד מוצפן", 7),
+    SettingsEntry("גיבוי אוטומטי", "ענן אוטומטי", 7),
 )

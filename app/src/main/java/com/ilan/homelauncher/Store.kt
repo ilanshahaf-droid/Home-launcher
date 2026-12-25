@@ -351,15 +351,21 @@ object Store {
         return if (auto) autoMode(now) else (mm ?: Mode.HOME)
     }
 
-    /** Manual choice lasts until the end of the day when auto is on, forever when auto is off */
+    /**
+     * Manual choice lasts until the end of the day when auto is on, forever when auto is off.
+     * Tapping a mode always means "stay in this mode" (proposal 17) — even if it is the
+     * mode auto would pick right now. Returning to auto is its own explicit action.
+     */
     fun pickMode(m: Mode) {
         manualMode = m
         manualUntil = if (auto) Calendar.getInstance().apply {
             add(Calendar.DAY_OF_YEAR, 1); set(Calendar.HOUR_OF_DAY, 0); set(Calendar.MINUTE, 0); set(Calendar.SECOND, 0)
         }.timeInMillis else Long.MAX_VALUE
-        if (auto && m == autoMode()) { manualMode = null; manualUntil = 0 }
         save()
     }
+
+    /** Back to automatic switching by the schedule (the "חזרה לאוטומטי" chip) */
+    fun backToAuto() { manualMode = null; manualUntil = 0; save() }
 
     fun changeAuto(b: Boolean) {
         val cur = mode()

@@ -14,6 +14,10 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.requiredSize
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
@@ -28,6 +32,8 @@ import androidx.compose.material3.Slider
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.remember
@@ -38,6 +44,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -64,7 +72,7 @@ fun DesignScreen() {
                 Pill("↶ ביטול", bg = Color(0x33FFFFFF)) { Look.undo() }
                 Spacer(Modifier.width(8.dp))
             }
-            Pill("💾 שמירה", bg = Look.accentColor) {
+            Pill("סיום ✓", bg = Look.accentColor) {
                 val ok = Look.saveNow() && Store.saveNow()
                 Apps.toast(ctxS, if (ok) "השינויים נשמרו ✓" else "השמירה נכשלה – נסה שוב"); if (ok) Ui.home()
             }
@@ -85,7 +93,7 @@ fun DesignScreen() {
                         .clickable { ch { Look.font = i } }.padding(horizontal = 14.dp, vertical = 8.dp),
                         horizontalAlignment = Alignment.CenterHorizontally) {
                         Text("אבג 123", color = Color.White, fontSize = 20.sp, style = LocalTextStyle.current.copy(fontFamily = f.family))
-                        Text(f.name, color = Color.White, fontSize = 12.sp, style = LocalTextStyle.current.copy(fontFamily = f.family))
+                        Text(f.name, color = Color.White, fontSize = 13.sp, style = LocalTextStyle.current.copy(fontFamily = f.family))
                     }
                 }
             }
@@ -114,7 +122,7 @@ fun DesignScreen() {
                 1 -> Swatches(Look.solids.map { Brush.linearGradient(listOf(Color(it), Color(it))) }, Look.bgSolid) { ch { Look.bgSolid = it } }
                 else -> {
                     Swatches(Look.gradients.map { g -> Brush.linearGradient(g.map { Color(it) }) }, Look.bgGradient) { ch { Look.bgGradient = it } }
-                    Text(Look.gradientNames[Look.bgGradient], color = Soft, fontSize = 12.sp)
+                    Text(Look.gradientNames[Look.bgGradient], color = Soft, fontSize = 13.sp)
                 }
             }
 
@@ -134,7 +142,7 @@ fun DesignScreen() {
             Toggle("מצב אחד (בלי בית / עבודה)", Look.singleMode) { ch { Look.singleMode = it } }
             Toggle("שעון, בחירת מצב ולו״ז קבועים למעלה", Look.fixedTop) { ch { Look.fixedTop = it } }
             if (!Look.fixedTop) Text("כבוי: הדפים פנויים כמו בסמסונג. מוסיפים \"שעון\", \"בחירת מצב\" ו\"חלון הלו״ז\" כווידג'טים לאיזה דף שרוצים.",
-                color = Soft, fontSize = 12.sp)
+                color = Soft, fontSize = 13.sp)
             Text("סגנון השעון הגדול", color = Color.White, fontSize = 14.sp, modifier = Modifier.padding(top = 6.dp))
             Chips(listOf("דק", "נטוי ומודגש (כמו בסמסונג)", "עבה"), Look.clockStyle) { ch { Look.clockStyle = it } }
             Toggle("שורת בית/עבודה ופגישה הבאה מתחת לשעון", Look.clockContext) { ch { Look.clockContext = it } }
@@ -194,18 +202,88 @@ fun DesignScreen() {
     }
 }
 
-/** A small live sample of the current look */
+/**
+ * A live mini home screen (proposal 8): the real clock in the chosen style,
+ * the mode bar, a card with icons from the main page (folder and badge
+ * included when there are any), the search row and the dock. Display only —
+ * nothing here is tappable and no data changes.
+ */
 @Composable
 private fun Preview() {
-    Box(Modifier.fillMaxWidth().height(150.dp).clip(RoundedCornerShape(22.dp))
-        .background(if (Look.bgMode == 0) Brush.linearGradient(listOf(Color(0xFF334155), Color(0xFF1E293B))) else Look.background())) {
-        if (Look.bgMode == 0) Box(Modifier.fillMaxSize().background(Look.background()))
-        Column(Modifier.padding(12.dp)) {
-            Text("09:41", color = Color.White, fontSize = 34.sp, fontWeight = FontWeight.Light)
-            Row(Modifier.fillMaxWidth().padding(top = 6.dp).clip(Look.cardShape).background(Glass).padding(8.dp),
+    var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            now = System.currentTimeMillis()
+            kotlinx.coroutines.delay(1000L * (60 - (now / 1000 % 60)))
+        }
+    }
+    val mode = Store.mode(now)
+    val pageApps = Store.pagesOf(mode).getOrNull(Store.mainOf(mode))?.apps
+        ?.filter { !Store.isGap(it) && Apps.tile(it) != null } ?: emptyList()
+    // one folder first (so folder look is visible), then the rest of the row
+    val cols = Store.cols.coerceIn(3, 6)
+    val rowKeys = (pageApps.filter { it.startsWith("folder:") }.take(1) +
+        pageApps.filter { !it.startsWith("folder:") }).take(cols)
+    val dockKeys = Store.dock.filter { Apps.tile(it) != null }
+    val clockStyle = when (Look.clockStyle) {
+        1 -> LocalTextStyle.current.copy(fontFamily = FontFamily.Serif, fontStyle = FontStyle.Italic, fontWeight = FontWeight.Bold)
+        2 -> LocalTextStyle.current.copy(fontWeight = FontWeight.Bold)
+        else -> LocalTextStyle.current.copy(fontWeight = FontWeight.Light)
+    }.copy(shadow = textShadow)
+    val clockCol = when (Look.clockColor) { 1 -> Color.White.copy(alpha = 0.72f); 2 -> Look.accentColor; else -> Color.White }
+    val fmt = java.text.SimpleDateFormat("HH:mm", java.util.Locale("he"))
+    val dateFmt = java.text.SimpleDateFormat("EEEE, d בMMMM", java.util.Locale("he"))
+    Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(22.dp))
+        .background(if (Look.bgMode == 0) Brush.linearGradient(listOf(Color(0xFF334155), Color(0xFF1E293B))) else Look.background())
+        .semantics(mergeDescendants = true) { contentDescription = "תצוגה מקדימה של מסך הבית" }) {
+        if (Look.bgMode == 0) Box(Modifier.matchParentSize().background(Look.background()))
+        Column(Modifier.padding(horizontal = 14.dp, vertical = 12.dp)) {
+            if (Look.showClock) {
+                Row(verticalAlignment = Alignment.Bottom) {
+                    Text(fmt.format(java.util.Date(now)), color = clockCol, fontSize = 40.sp, style = clockStyle, maxLines = 1)
+                    if (Look.showGreeting) Text("  " + dateFmt.format(java.util.Date(now)), color = Soft, fontSize = 13.sp,
+                        style = LocalTextStyle.current.copy(shadow = textShadow), modifier = Modifier.padding(bottom = 8.dp))
+                }
+            }
+            if (Look.showModeBar && !Look.singleMode) {
+                Row(Modifier.fillMaxWidth().padding(top = 8.dp).clip(Look.cardShape).background(Glass).padding(4.dp),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    listOf("🏠  בית" to (mode == Mode.HOME), "💼  עבודה" to (mode == Mode.WORK), "🚗  נהיגה" to false)
+                        .forEach { (label, on) ->
+                            Box(Modifier.weight(1f).clip(RoundedCornerShape(20.dp))
+                                .background(if (on) Look.accentColor else Color.Transparent).padding(vertical = 7.dp),
+                                contentAlignment = Alignment.Center) {
+                                Text(label, color = Color.White, fontSize = 13.sp,
+                                    fontWeight = if (on) FontWeight.Bold else FontWeight.Normal)
+                            }
+                        }
+                }
+            }
+            if (rowKeys.isNotEmpty()) Row(Modifier.fillMaxWidth().padding(top = 10.dp).clip(Look.cardShape)
+                .background(Glass).padding(horizontal = 6.dp, vertical = 8.dp),
                 horizontalArrangement = Arrangement.SpaceEvenly) {
-                listOf("web:Home-hub/", "web:My-budget-new/", "web:House-manager/", "web:Family-work/").forEach {
-                    AppIcon(it, size = (Look.iconSize * 0.7f).dp, label = Look.labels, interactive = false)
+                rowKeys.forEach {
+                    AppIcon(it, size = (Look.iconSize * 0.62f).dp, label = Look.labels, interactive = false, a11y = false)
+                }
+            }
+            if (Look.showDots) Row(Modifier.fillMaxWidth().padding(top = 8.dp),
+                horizontalArrangement = Arrangement.Center) {
+                repeat(Store.pagesOf(mode).size.coerceIn(1, 8)) { i ->
+                    Box(Modifier.padding(horizontal = 3.dp).size(if (i == Store.mainOf(mode)) 8.dp else 6.dp)
+                        .clip(CircleShape).background(if (i == Store.mainOf(mode)) Color.White else Color(0x80FFFFFF)))
+                }
+            }
+            if (Look.showSearch) Row(Modifier.fillMaxWidth().padding(top = 8.dp).clip(Look.cardShape)
+                .background(Glass).padding(horizontal = 14.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically) {
+                Text("🔍  חיפוש אפליקציות ואנשי קשר", color = Soft, fontSize = 13.sp)
+            }
+            if (Look.showDock && dockKeys.isNotEmpty()) Row(Modifier.fillMaxWidth().padding(top = 8.dp)
+                .clip(Look.cardShape).background(Glass).padding(horizontal = 6.dp, vertical = 4.dp),
+                horizontalArrangement = Arrangement.SpaceEvenly) {
+                dockKeys.forEach {
+                    AppIcon(it, size = ((if (Look.dockIconSize > 0) Look.dockIconSize else Look.iconSize) * 0.62f).dp,
+                        label = false, interactive = false, a11y = false)
                 }
             }
         }
@@ -223,9 +301,17 @@ private fun Chips(items: List<String>, sel: Int, onPick: (Int) -> Unit) {
 private fun Swatches(brushes: List<Brush>, sel: Int, onPick: (Int) -> Unit) {
     Row(Modifier.horizontalScroll(rememberScrollState()).padding(vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         brushes.forEachIndexed { i, b ->
-            Box(Modifier.size(38.dp).clip(CircleShape).background(b)
-                .border(if (i == sel) 3.dp else 1.dp, if (i == sel) Color.White else Color(0x44FFFFFF), CircleShape)
-                .clickable { onPick(i) })
+            // 38dp dot, 48dp touch area overflowing into the 10dp gap (pitch is exactly 48)
+            Box(Modifier.size(38.dp), contentAlignment = Alignment.Center) {
+                Box(Modifier.requiredSize(48.dp).clip(CircleShape)
+                    .semantics(mergeDescendants = true) {
+                        contentDescription = "בחירת צבע"
+                        if (i == sel) stateDescription = "נבחר"
+                    }.clickable { onPick(i) }, contentAlignment = Alignment.Center) {
+                    Box(Modifier.size(38.dp).clip(CircleShape).background(b)
+                        .border(if (i == sel) 3.dp else 1.dp, if (i == sel) Color.White else Color(0x44FFFFFF), CircleShape))
+                }
+            }
         }
     }
 }

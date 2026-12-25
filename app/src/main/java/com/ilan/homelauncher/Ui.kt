@@ -63,6 +63,8 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -77,7 +79,7 @@ val Glass: Color get() = Look.cardColor()
 val GlassStrong: Color get() = Color(0xF00B1220)
 val Accent: Color get() = Look.accentColor
 val Work = Color(0xFF6366F1)
-val Soft = Color(0xFFB6C2D4)
+val Soft = Color(0xFFCBD8EA)   // bright enough to read on a see-through card over a light wallpaper
 val textShadow = Shadow(Color(0x99000000), blurRadius = 8f)
 
 /** Context menu target: which app, and where it was long-pressed */
@@ -153,7 +155,7 @@ fun rememberIcon(key: String): ImageBitmap? {
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun AppIcon(key: String, size: Dp = 54.dp, label: Boolean = true, from: PickTarget? = null,
-            onClick: (() -> Unit)? = null, modifier: Modifier = Modifier, interactive: Boolean = true) {
+            onClick: (() -> Unit)? = null, modifier: Modifier = Modifier, interactive: Boolean = true, a11y: Boolean = true) {
     val c = LocalContext.current
     val t = Apps.tile(key) ?: return
     val hasUpdate = t.pkg != null && Updates.available.containsKey(t.pkg)
@@ -170,9 +172,18 @@ fun AppIcon(key: String, size: Dp = 54.dp, label: Boolean = true, from: PickTarg
                 else -> Apps.open(c, key)
             }
         })
+    // one TalkBack stop per icon: name, folder size, notification count, update
+    val badgeCount = if (Look.badges == 0) 0 else Badges.of(key)
+    val desc = buildString {
+        append(t.label)
+        if (t.folder != null) append(", תיקייה, ${t.folder.apps.size} אפליקציות")
+        if (badgeCount > 0) append(if (badgeCount == 1) ", התראה אחת" else ", $badgeCount התראות")
+        if (hasUpdate && Look.showBadges) append(", עדכון זמין")
+    }
     Column(modifier
         .clip(RoundedCornerShape(14.dp))
         .then(click)
+        .then(if (a11y) Modifier.semantics(mergeDescendants = true) { contentDescription = desc } else Modifier)
         .padding(vertical = 6.dp, horizontal = 2.dp),
         horizontalAlignment = Alignment.CenterHorizontally) {
         Box {
@@ -211,7 +222,7 @@ fun AppIcon(key: String, size: Dp = 54.dp, label: Boolean = true, from: PickTarg
                         }
                     }
                 }
-                t.web && t.iconRes != 0 -> Image(painterResource(t.iconRes), t.label, Modifier.size(size).shadow(4.dp, webShape).clip(webShape))
+                t.web && t.iconRes != 0 -> Image(painterResource(t.iconRes), null, Modifier.size(size).shadow(4.dp, webShape).clip(webShape))
                 t.web -> Box(Modifier.size(size).shadow(4.dp, webShape).clip(webShape)
                     .background(Brush.linearGradient(listOf(t.color, t.color.copy(alpha = 0.75f)))),
                     contentAlignment = Alignment.Center) {
@@ -219,14 +230,14 @@ fun AppIcon(key: String, size: Dp = 54.dp, label: Boolean = true, from: PickTarg
                 }
                 else -> {
                     val bmp = rememberIcon(key)
-                    if (bmp != null) Image(bmp, t.label, Modifier.size(size).clip(Look.iconShape(size)))
+                    if (bmp != null) Image(bmp, null, Modifier.size(size).clip(Look.iconShape(size)))
                     else Box(Modifier.size(size).clip(RoundedCornerShape(size * 0.3f)).background(Color(0x33FFFFFF)))
                 }
             }
             if (hasUpdate && Look.showBadges) Box(Modifier.align(Alignment.TopStart).offset((-2).dp, (-2).dp).size(14.dp)
                 .clip(CircleShape).background(Color(0xFFF97316)))
             // notification count (like Samsung): top corner, number or dot
-            val count = if (Look.badges == 0) 0 else Badges.of(key)
+            val count = badgeCount
             if (count > 0) Box(Modifier.align(Alignment.TopEnd).offset(4.dp, (-4).dp)
                 .size(if (Look.badges == 2) (size * 0.36f).coerceAtLeast(18.dp) else 12.dp)
                 .clip(CircleShape).background(Color(0xFFF4511E)), contentAlignment = Alignment.Center) {
@@ -238,7 +249,7 @@ fun AppIcon(key: String, size: Dp = 54.dp, label: Boolean = true, from: PickTarg
             Spacer(Modifier.height(4.dp))
             val fl = t.folder
             Text(t.label, color = if (fl != null && fl.labelColor != 0L) Color(fl.labelColor) else Color.White,
-                fontSize = if (fl != null && fl.labelSize > 0f) fl.labelSize.sp else 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                fontSize = if (fl != null && fl.labelSize > 0f) fl.labelSize.sp else 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
                 textAlign = TextAlign.Center, style = LocalTextStyle.current.copy(shadow = textShadow), modifier = Modifier.width(size + 18.dp))
         }
     }
@@ -332,8 +343,13 @@ fun AppMenu() {
                     verticalAlignment = Alignment.CenterVertically) {
                     Text(t.label, color = ink, fontSize = 19.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f), textAlign = androidx.compose.ui.text.style.TextAlign.Center)
-                    if (pkg != null && !isFolder) Box(Modifier.size(36.dp).clip(CircleShape).clickable { close(); Apps.info(c, pkg) },
-                        contentAlignment = Alignment.Center) { Text("ⓘ", color = ink, fontSize = 22.sp) }
+                    if (pkg != null && !isFolder) Box(Modifier.size(36.dp), contentAlignment = Alignment.Center) {
+                        Box(Modifier.requiredSize(48.dp).clip(CircleShape)
+                            .semantics(mergeDescendants = true) { contentDescription = "פרטי האפליקציה" }
+                            .clickable { close(); Apps.info(c, pkg) }, contentAlignment = Alignment.Center) {
+                            Text("ⓘ", color = ink, fontSize = 22.sp)
+                        }
+                    }
                 }
                 Column(Modifier.weight(1f, fill = false).verticalScroll(androidx.compose.foundation.rememberScrollState())) {
                     if (sub == 1) {
@@ -407,7 +423,7 @@ fun NotifCard(n: Notif, onClick: () -> Unit) {
     Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(Color(0x22FFFFFF)).clickable { onClick() }.padding(12.dp)) {
         val ago = ((System.currentTimeMillis() - n.time) / 60000).toInt()
         Text(if (ago < 1) "עכשיו" else if (ago < 60) "לפני $ago דק׳" else android.text.format.DateFormat.format("HH:mm", n.time).toString(),
-            color = Soft, fontSize = 11.sp)
+            color = Soft, fontSize = 13.sp)
         if (n.title.isNotEmpty()) Text(n.title, color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
         if (n.text.isNotEmpty()) Text(n.text, color = Color(0xDDFFFFFF), fontSize = 14.sp, maxLines = 4, overflow = TextOverflow.Ellipsis)
     }
@@ -431,7 +447,7 @@ fun NotifPopup() {
             Text(t?.label ?: "", color = Soft, fontSize = 13.sp, modifier = Modifier.padding(start = 4.dp, bottom = 6.dp))
             NotifCard(n) { close(); Notifs.open(n, c) }
             val count = Badges.of(key)
-            if (count > 1) Text("ועוד ${count - 1} התראות", color = Soft, fontSize = 12.sp, modifier = Modifier.padding(start = 4.dp, top = 6.dp))
+            if (count > 1) Text("ועוד ${count - 1} התראות", color = Soft, fontSize = 13.sp, modifier = Modifier.padding(start = 4.dp, top = 6.dp))
         }
     }
 }

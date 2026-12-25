@@ -509,6 +509,6 @@ fun DragOverlay() {
         .absoluteOffset { (Drag.pos - Offset(size.toPx() / 2, size.toPx() / 2)).round() }
         .graphicsLayer { scaleX = 1.12f; scaleY = 1.12f; alpha = if (Drag.overRemove) 0.5f else 1f }
         .shadow(12.dp, RoundedCornerShape(18.dp))) {
-        AppIcon(k, size = size, label = false, interactive = false)
+        AppIcon(k, size = size, label = false, interactive = false, a11y = false)
     }
 }

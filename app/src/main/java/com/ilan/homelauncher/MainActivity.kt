@@ -1,6 +1,5 @@
 package com.ilan.homelauncher
 
-import android.Manifest
 import android.content.Intent
 import android.os.Bundle
 import androidx.activity.ComponentActivity
@@ -92,11 +91,8 @@ class MainActivity : ComponentActivity() {
             CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) { Root(this) }
         }
 
-        val p = getSharedPreferences("first", MODE_PRIVATE)
-        if (!p.getBoolean("asked", false)) {
-            p.edit().putBoolean("asked", true).apply()
-            requestPermissions(arrayOf(Manifest.permission.READ_CALENDAR, Manifest.permission.READ_CONTACTS), 1)
-        }
+        // Calendar/contacts/call permissions are asked in context (schedule card,
+        // contact search, first call), not on first launch.
     }
 
     override fun onStart() { super.onStart(); runCatching { Widgets.host.startListening() } }

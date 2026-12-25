@@ -40,6 +40,7 @@ object Badges {
         }
         counts.keys.retainAll(m.keys)
         counts.putAll(m)
+        if (!Look.notifPreview) { Notifs.last.clear(); return }
         // newest notification of each app, for the preview
         val last = HashMap<String, Notif>()
         list?.forEach { sbn ->
@@ -62,7 +63,12 @@ class BadgeListener : NotificationListenerService() {
         val a = activeNotifications
         android.os.Handler(mainLooper).post { Badges.rebuild(a) }
     }
-    override fun onListenerConnected() { refresh() }
+    override fun onListenerConnected() {
+        // the listener can bind before MainActivity runs; load the look settings
+        // so the notification-preview choice is known before anything is kept
+        runCatching { Look.init(this) }
+        refresh()
+    }
     override fun onNotificationPosted(sbn: StatusBarNotification?) { refresh() }
     override fun onNotificationRemoved(sbn: StatusBarNotification?) { refresh() }
 }

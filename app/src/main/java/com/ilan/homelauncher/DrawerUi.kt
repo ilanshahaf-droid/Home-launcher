@@ -1,6 +1,7 @@
 package com.ilan.homelauncher
 
 import android.Manifest
+import android.content.Context
 import android.app.SearchManager
 import android.content.Intent
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -17,6 +18,9 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.requiredSize
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -45,6 +49,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.ui.geometry.Offset
@@ -73,7 +78,10 @@ fun DrawerScreen() {
     val focus = LocalFocusManager.current
     val q = Ui.drawerQuery
     val pick = Ui.pick
-    val perm = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { Ui.resumed++ }
+    val perm = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        Ui.resumed++
+        if (!granted) Apps.toast(c, "בלי גישה לאנשי הקשר החיפוש לא יכלול אותם")
+    }
     val people by produceState(emptyList<Person>(), q, Ui.resumed) {
         value = if (pick != null || q.length < 2) emptyList() else withContext(Dispatchers.IO) { Data.people(c, q) }
     }
@@ -90,9 +98,16 @@ fun DrawerScreen() {
     val sets = if (pick == null) Smart.settingsFor(ql) else emptyList()
     val suggested = if (ql.isEmpty() && pick == null && Look.suggest) remember(Ui.resumed) { Usage.suggestions(Store.cols + 1) } else emptyList()
     val focusReq = remember { androidx.compose.ui.focus.FocusRequester() }
+    // only a fresh bump (tap on the search row / two-finger swipe) raises the keyboard;
+    // re-entering the drawer by swiping up must not replay an old bump
     androidx.compose.runtime.LaunchedEffect(Ui.searchFocus) {
-        if (Ui.searchFocus > 0) { kotlinx.coroutines.delay(250); runCatching { focusReq.requestFocus() } }
+        if (Ui.searchFocus > SearchFocusDone.v) {
+            SearchFocusDone.v = Ui.searchFocus
+            kotlinx.coroutines.delay(250); runCatching { focusReq.requestFocus() }
+        }
     }
+    val noResults = ql.isNotEmpty() && pick == null && foundApps.isEmpty() && foundWeb.isEmpty() &&
+        people.isEmpty() && calc == null && sets.isEmpty()
 
     fun chosen(key: String) {
         when (pick) {
@@ -121,8 +136,21 @@ fun DrawerScreen() {
         Box(Modifier.fillMaxWidth().height(30.dp), contentAlignment = Alignment.Center) {
             Box(Modifier.size(width = 44.dp, height = 5.dp).clip(CircleShape).background(Color(0x88FFFFFF)))
         }
-        if (pick == null) Text("טיפ: לחיצה ארוכה על אפליקציה וגרירה מניחה אותה ישר במסך הבית או בסרגל התחתון",
-            color = Soft, fontSize = 12.sp, modifier = Modifier.padding(start = 18.dp, top = 10.dp))
+        if (pick == null) {
+            val uiPrefs = remember { c.getSharedPreferences("ui", Context.MODE_PRIVATE) }
+            var tipHidden by remember { mutableStateOf(uiPrefs.getBoolean("drawerTipHidden", false)) }
+            if (!tipHidden) Row(Modifier.fillMaxWidth().padding(start = 18.dp, end = 6.dp, top = 4.dp),
+                verticalAlignment = Alignment.CenterVertically) {
+                Text("טיפ: לחיצה ארוכה על אפליקציה וגרירה מניחה אותה ישר במסך הבית או בסרגל התחתון",
+                    color = Soft, fontSize = 13.sp, modifier = Modifier.weight(1f))
+                Box(Modifier.size(36.dp), contentAlignment = Alignment.Center) {
+                    Box(Modifier.requiredSize(48.dp).clip(CircleShape)
+                        .semantics(mergeDescendants = true) { contentDescription = "סגירת הטיפ" }
+                        .clickable { tipHidden = true; uiPrefs.edit().putBoolean("drawerTipHidden", true).apply() },
+                        contentAlignment = Alignment.Center) { Text("✕", color = Soft, fontSize = 14.sp) }
+                }
+            }
+        }
         Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
             TextField(value = q, onValueChange = { Ui.drawerQuery = it }, singleLine = true,
                 placeholder = { Text(if (pick == null) "חיפוש אפליקציות, אתרים ואנשי קשר" else "חיפוש") },
@@ -154,7 +182,7 @@ fun DrawerScreen() {
                     .padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text("🧮", fontSize = 20.sp); Spacer(Modifier.width(10.dp))
                     Text("= $calc", color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
-                    Text("הקש להעתקה", color = Soft, fontSize = 12.sp)
+                    Text("הקש להעתקה", color = Soft, fontSize = 13.sp)
                 }
             }
             if (sets.isNotEmpty()) {
@@ -197,6 +225,10 @@ fun DrawerScreen() {
                 header(if (ql.isEmpty()) "כל האפליקציות" else "אפליקציות")
                 items(foundApps, key = { "a" + it.key }) { a -> AppIcon(a.key, size = 50.dp, onClick = { chosen(a.key) }, modifier = Modifier.dragSlot(Slot.W, a.key).then(inFolderMark(a.key))) }
             }
+            if (noResults) item(span = { GridItemSpan(maxLineSpan) }) {
+                Text("לא נמצאו אפליקציות או אנשי קשר ל״${q.trim()}״", color = Soft, fontSize = 14.sp,
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp))
+            }
             if (ql.isNotEmpty() && pick == null) item(span = { GridItemSpan(maxLineSpan) }) {
                 Row(Modifier.fillMaxWidth().padding(8.dp).clip(RoundedCornerShape(16.dp)).background(Color(0x22FFFFFF))
                     .clickable {
@@ -228,6 +260,14 @@ private fun inFolderMark(key: String): Modifier {
 @Composable
 private fun PersonRow(p: Person) {
     val c = LocalContext.current
+    var pendingCall by remember { mutableStateOf<String?>(null) }
+    val callPerm = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        val number = pendingCall; pendingCall = null
+        if (number != null) {
+            if (!granted) Apps.toast(c, "בלי הרשאת חיוג השיחה תיפתח בחייגן")
+            Data.call(c, number)   // granted = direct call, denied = dialer, as before
+        }
+    }
     Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 3.dp).clip(RoundedCornerShape(14.dp))
         .background(Color(0x1AFFFFFF)).clickable { Data.openPerson(c, p) }.padding(horizontal = 12.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically) {
@@ -237,14 +277,21 @@ private fun PersonRow(p: Person) {
         Spacer(Modifier.width(10.dp))
         Column(Modifier.weight(1f)) {
             Text(p.name, color = Color.White, fontSize = 15.sp)
-            if (!p.phone.isNullOrBlank()) Text(p.phone, color = Soft, fontSize = 12.sp)
+            if (!p.phone.isNullOrBlank()) Text(p.phone, color = Soft, fontSize = 13.sp)
         }
         val ph = p.phone
         if (!ph.isNullOrBlank()) {
-            IconButton(onClick = { Smart.sms(c, ph) }) { Text("💬", fontSize = 18.sp) }
-            IconButton(onClick = { Data.call(c, ph) }) { Icon(Icons.Default.Call, "חיוג", tint = Accent) }
+            IconButton(onClick = { Smart.sms(c, ph) },
+                modifier = Modifier.semantics { contentDescription = "שליחת הודעה ל${p.name}" }) { Text("💬", fontSize = 18.sp) }
+            IconButton(onClick = {
+                if (Data.has(c, Manifest.permission.CALL_PHONE)) Data.call(c, ph)
+                else { pendingCall = ph; callPerm.launch(Manifest.permission.CALL_PHONE) }
+            }) { Icon(Icons.Default.Call, "חיוג ל${p.name}", tint = Accent) }
         }
     }
 }
 
 @Suppress("unused") private val keepArr = Arrangement.Center
+
+/** Last search-focus bump already handled, so swiping the drawer up later stays keyboard-free */
+private object SearchFocusDone { var v = 0 }

@@ -31,6 +31,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -84,7 +86,9 @@ fun HomeMenu() {
             items.chunked(4).forEach { row ->
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
                     row.forEach { item ->
-                        Column(Modifier.weight(1f).clip(RoundedCornerShape(18.dp)).clickable { item.act() }.padding(vertical = 10.dp),
+                        Column(Modifier.weight(1f).clip(RoundedCornerShape(18.dp))
+                            .semantics(mergeDescendants = true) { contentDescription = item.label }
+                            .clickable { item.act() }.padding(vertical = 10.dp),
                             horizontalAlignment = Alignment.CenterHorizontally) {
                             Box(Modifier.size(52.dp).clip(RoundedCornerShape(16.dp)).background(Look.accentColor.copy(alpha = 0.22f)),
                                 contentAlignment = Alignment.Center) { Text(item.icon, fontSize = 24.sp, color = Color.White) }
