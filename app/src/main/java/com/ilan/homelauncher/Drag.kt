@@ -214,13 +214,21 @@ object Drag {
         val list = work[page] ?: emptyList()
         // an empty cell – between icons or after the last one: the icon goes exactly there
         val cell = cellAt(page, list, finger)
-        if (cell != null && (cell >= list.size || Store.isGap(list[cell]))) {
+        // a cell that looks empty: a real gap, or an app that can't be shown (gone / not loaded) – that one is kept, not lost
+        if (cell != null && (cell >= list.size || Store.isGap(list[cell]) || Apps.tile(list[cell]) == null)) {
             propose("pcell$page:$cell") {
-                takeOut(k)
+                val from = takeOut(k)
                 val l = (work[page] ?: emptyList()).toMutableList()
                 while (l.size < cell) l += Store.newGap()
+                val hidden = l.getOrNull(cell)?.takeIf { !Store.isGap(it) && it != k }
                 if (cell < l.size) l[cell] = k else l += k
-                work = work + (page to l); buzz()
+                work = work + (page to l)
+                if (hidden != null) {
+                    // the invisible app takes the dragged icon's old cell (or the end of this page)
+                    if (from != null) work = work + (from.first to work[from.first]!!.toMutableList().also { it[from.second] = hidden })
+                    else work = work + (page to work[page]!! + hidden)
+                }
+                buzz()
             }
             return
         }
