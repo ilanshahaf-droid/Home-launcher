@@ -30,8 +30,15 @@ data class Folder(val name: String, val apps: List<String>, val color: Int = 0,
                   val bg: Long = 0, val alpha: Float = -1f,          // own background color / see-through (0 / -1 = the design default)
                   val labelSize: Float = 0f, val labelColor: Long = 0) // own name size (sp) / color (0 = default)
 
-/** One swipeable page of a mode screen */
-data class Page(val apps: List<String> = emptyList(), val widgets: List<WidgetRef> = emptyList())
+/** One swipeable page of a mode screen; name is optional ("" = no name shown above the dots) */
+data class Page(val apps: List<String> = emptyList(), val widgets: List<WidgetRef> = emptyList(), val name: String = "")
+
+/**
+ * A note widget's title, when it was last edited, and its own look (the text itself lives in Store.notes).
+ * bg: 0 = like the cards, 1..8 = a palette color. size: 0 small, 1 regular, 2 large, 3 extra large.
+ * font: 0 = like the app, otherwise one of the note fonts. All optional, old backups load unchanged.
+ */
+data class NoteMeta(val title: String = "", val updated: Long = 0L, val bg: Int = 0, val size: Int = 1, val font: Int = 0)
 
 /**
  * Everything the launcher remembers. Items on screens are keys:
@@ -54,6 +61,7 @@ object Store {
     var seeded by mutableStateOf(false)
     var folders by mutableStateOf(mapOf<String, Folder>())
     var notes by mutableStateOf(mapOf<Int, String>())
+    var noteMeta by mutableStateOf(mapOf<Int, NoteMeta>())
     var mainPage by mutableStateOf(mapOf<Mode, Int>())
 
     val defaultRules = listOf(
@@ -73,7 +81,7 @@ object Store {
         put("pages", JSONObject().apply {
             pages.forEach { (m, l) ->
                 put(m.key, JSONArray(l.map { pg ->
-                    JSONObject().put("apps", JSONArray(pg.apps))
+                    JSONObject().put("name", pg.name).put("apps", JSONArray(pg.apps))
                         .put("widgets", JSONArray(pg.widgets.map { JSONObject().put("id", it.id).put("h", it.h).put("kind", it.kind).put("card", it.card).put("prov", it.prov).put("x", it.x.toDouble()).put("w", it.w.toDouble()) }))
                 }))
             }
@@ -91,6 +99,9 @@ object Store {
             put(id, JSONObject().put("name", f.name).put("apps", JSONArray(f.apps)).put("color", f.color)
                 .put("bg", f.bg).put("alpha", f.alpha.toDouble()).put("labelSize", f.labelSize.toDouble()).put("labelColor", f.labelColor)) } })
         put("notes", JSONObject().apply { notes.forEach { (id, t) -> put(id.toString(), t) } })
+        put("noteMeta", JSONObject().apply { noteMeta.forEach { (id, m) ->
+            put(id.toString(), JSONObject().put("title", m.title).put("updated", m.updated)
+                .put("bg", m.bg).put("size", m.size).put("font", m.font)) } })
         put("mainPage", JSONObject().apply { mainPage.forEach { (m, i) -> put(m.key, i) } })
     }
 
@@ -105,7 +116,7 @@ object Store {
         val loaded = Mode.entries.associateWith { m ->
             val pa = j.optJSONObject("pages")?.optJSONArray(m.key)
             if (pa != null) (0 until pa.length()).mapNotNull { pa.optJSONObject(it) }.map { pj ->
-                Page(strs(pj.optJSONArray("apps")), widgetsOf(pj.optJSONArray("widgets")))
+                Page(strs(pj.optJSONArray("apps")), widgetsOf(pj.optJSONArray("widgets")), pj.optString("name", ""))
             } else listOf(Page( // version 1: one page per mode
                 strs(j.optJSONObject("favs")?.optJSONArray(m.key)),
                 widgetsOf(j.optJSONObject("widgets")?.optJSONArray(m.key))))
@@ -113,7 +124,8 @@ object Store {
         pages = if (!keepWidgets) loaded else Mode.entries.associateWith { m ->
             // a backup from another phone: take its apps, keep this phone's widgets (widget ids are per phone)
             val l = loaded[m] ?: emptyList(); val o = old[m] ?: emptyList()
-            (0 until maxOf(l.size, o.size)).map { i -> Page(l.getOrNull(i)?.apps ?: emptyList(), o.getOrNull(i)?.widgets ?: emptyList()) }
+            (0 until maxOf(l.size, o.size)).map { i -> Page(l.getOrNull(i)?.apps ?: emptyList(), o.getOrNull(i)?.widgets ?: emptyList(),
+                l.getOrNull(i)?.name ?: o.getOrNull(i)?.name ?: "") }
         }
         showCal = Mode.entries.associateWith { j.optJSONObject("showCal")?.optBoolean(it.key, true) ?: true }
         dock = strs(j.optJSONArray("dock"))
@@ -134,6 +146,9 @@ object Store {
         } ?: emptyMap()
         mainPage = Mode.entries.associateWith { j.optJSONObject("mainPage")?.optInt(it.key, 0) ?: 0 }
         notes = j.optJSONObject("notes")?.let { nj -> nj.keys().asSequence().mapNotNull { k -> k.toIntOrNull()?.let { it to nj.optString(k) } }.toMap() } ?: emptyMap()
+        noteMeta = j.optJSONObject("noteMeta")?.let { nj -> nj.keys().asSequence().mapNotNull { k ->
+            k.toIntOrNull()?.let { id -> nj.optJSONObject(k)?.let { id to NoteMeta(it.optString("title", ""), it.optLong("updated", 0L),
+                it.optInt("bg", 0).coerceIn(0, 8), it.optInt("size", 1).coerceIn(0, 3), it.optInt("font", 0).coerceIn(0, 4)) } } }.toMap() } ?: emptyMap()
     }
 
     fun save() {
@@ -276,7 +291,21 @@ object Store {
         pages.forEach { (m, l) -> l.forEachIndexed { i, p -> if (p.widgets.any { it.id == id }) return m to i } }
         return null
     }
-    fun setNote(id: Int, t: String) { notes = notes + (id to t); save() }
+    fun setNote(id: Int, t: String) {
+        if (notes[id] == t) return
+        notes = notes + (id to t)
+        noteMeta = noteMeta + (id to (noteMeta[id] ?: NoteMeta()).copy(updated = System.currentTimeMillis()))
+        save()
+    }
+    fun setNoteTitle(id: Int, title: String) {
+        noteMeta = noteMeta + (id to (noteMeta[id] ?: NoteMeta()).copy(title = title.trim())); save()
+    }
+    /** One note's own look (background / text size / font), applied at once */
+    fun setNoteLook(id: Int, bg: Int? = null, size: Int? = null, font: Int? = null) {
+        val m = noteMeta[id] ?: NoteMeta()
+        noteMeta = noteMeta + (id to m.copy(bg = bg ?: m.bg, size = size ?: m.size, font = font ?: m.font)); save()
+    }
+    fun setPageName(m: Mode, i: Int, name: String) = editPage(m, i) { it.copy(name = name.trim()) }
 
     // ---------- folders ----------
     fun folderId(key: String) = key.removePrefix("folder:")

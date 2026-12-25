@@ -95,6 +95,19 @@ class MainActivity : ComponentActivity() {
         // contact search, first call), not on first launch.
     }
 
+    /** The keyboard only ever rises on an explicit search tap. Leaving for another app
+     *  (or coming Home) must not leave a text field focused, or Android raises the
+     *  keyboard again by itself when the launcher returns to the front. */
+    fun hideKeyboard() {
+        runCatching {
+            val imm = getSystemService(android.view.inputmethod.InputMethodManager::class.java)
+            imm?.hideSoftInputFromWindow(window.decorView.windowToken, 0)
+            window.decorView.findFocus()?.clearFocus()
+        }
+    }
+
+    override fun onPause() { hideKeyboard(); super.onPause() }
+
     override fun onStart() { super.onStart(); runCatching { Widgets.host.startListening() } }
     override fun onStop() {
         super.onStop(); runCatching { Widgets.host.stopListening() }
@@ -112,6 +125,7 @@ class MainActivity : ComponentActivity() {
         super.onNewIntent(intent)
         // Home pressed while the launcher is already showing: go back to the main screen
         if (intent.hasCategory(Intent.CATEGORY_HOME)) {
+            hideKeyboard()
             Ui.home(); Ui.edit = false; Ui.openFolder = null; Ui.homeMenu = false; Ui.resizing = 0; Ui.homePressed++
         }
     }

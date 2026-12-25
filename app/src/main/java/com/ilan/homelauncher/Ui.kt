@@ -98,6 +98,12 @@ fun Root(act: MainActivity) {
             LocalOverscrollConfiguration provides null) {
         val haptic = LocalHapticFeedback.current
         Drag.haptic = haptic
+        // Back on the home screen (or returning from another app) no text field keeps
+        // focus, so the keyboard never rises by itself; only tapping search opens it.
+        val focusManager = androidx.compose.ui.platform.LocalFocusManager.current
+        LaunchedEffect(Ui.resumed, Ui.screen) {
+            if (Ui.screen == Screen.HOME) focusManager.clearFocus()
+        }
         LaunchedEffect(Drag.key) { while (Drag.key != null) { delay(50); Drag.tick() } }
         val scope = rememberCoroutineScope()
         DrawerMotion.scope = scope
@@ -245,12 +251,16 @@ fun AppIcon(key: String, size: Dp = 54.dp, label: Boolean = true, from: PickTarg
                     fontSize = (size.value * 0.2f).coerceAtLeast(10f).sp, fontWeight = FontWeight.Bold, maxLines = 1)
             }
         }
-        if (label) {
+        if (label && Look.labelLines > 0) {
             Spacer(Modifier.height(4.dp))
             val fl = t.folder
+            val lines = Look.labelLines
+            // two-line names reserve the full two-line height so rows stay aligned
             Text(t.label, color = if (fl != null && fl.labelColor != 0L) Color(fl.labelColor) else Color.White,
-                fontSize = if (fl != null && fl.labelSize > 0f) fl.labelSize.sp else 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                textAlign = TextAlign.Center, style = LocalTextStyle.current.copy(shadow = textShadow), modifier = Modifier.width(size + 18.dp))
+                fontSize = if (fl != null && fl.labelSize > 0f) fl.labelSize.sp else 13.sp, maxLines = lines, overflow = TextOverflow.Ellipsis,
+                lineHeight = 16.sp,
+                textAlign = TextAlign.Center, style = LocalTextStyle.current.copy(shadow = textShadow),
+                modifier = Modifier.width(size + 18.dp).then(if (lines == 2) Modifier.height((34f * Look.textScale).dp) else Modifier))
         }
     }
 }

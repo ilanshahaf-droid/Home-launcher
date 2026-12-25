@@ -70,7 +70,8 @@ object Look {
     var cloudAuto by mutableStateOf(true)        // automatic cloud backup   // home/work + next meeting line under the clock
     var dockIconSize by mutableStateOf(0)       // 0 = like the page icons
     var shape by mutableStateOf(0)
-    var labels by mutableStateOf(true)
+    var labels by mutableStateOf(true)       // legacy mirror of labelLines > 0
+    var labelLines by mutableStateOf(1)      // icon names: 0 none, 1 one line, 2 two lines
     var bgMode by mutableStateOf(0)          // 0 wallpaper, 1 solid, 2 gradient
     var bgDim by mutableStateOf(0.2f)
     var bgSolid by mutableStateOf(0)
@@ -118,7 +119,7 @@ object Look {
     fun toJson(): JSONObject = JSONObject()
         .put("font", font).put("textScale", textScale.toDouble()).put("iconSize", iconSize).put("dockIconSize", dockIconSize).put("clockContext", clockContext).put("fillMode", fillMode)
         .put("gDoubleLock", gDoubleLock).put("gTwoUp", gTwoUp).put("gTwoDown", gTwoDown).put("gPinch", gPinch)
-        .put("notifPreview", notifPreview).put("suggest", suggest).put("cloudAuto", cloudAuto).put("shape", shape).put("labels", labels)
+        .put("notifPreview", notifPreview).put("suggest", suggest).put("cloudAuto", cloudAuto).put("shape", shape).put("labels", labelLines > 0).put("labelLines", labelLines)
         .put("bgMode", bgMode).put("bgDim", bgDim.toDouble()).put("bgSolid", bgSolid).put("bgGradient", bgGradient)
         .put("cardStyle", cardStyle).put("cardAlpha", cardAlpha.toDouble()).put("corner", corner).put("accent", accent)
         .put("showClock", showClock).put("showGreeting", showGreeting).put("showModeBar", showModeBar).put("showNow", showNow)
@@ -140,7 +141,8 @@ object Look {
         notifPreview = j.optBoolean("notifPreview", true); suggest = j.optBoolean("suggest", true); cloudAuto = j.optBoolean("cloudAuto", true)
         dockIconSize = j.optInt("dockIconSize", 0).let { if (it == 0) 0 else it.coerceIn(36, 80) }
         shape = j.optInt("shape", 0).coerceIn(0, shapes.size - 1)
-        labels = j.optBoolean("labels", true)
+        labelLines = if (j.has("labelLines")) j.optInt("labelLines", 1).coerceIn(0, 2) else if (j.optBoolean("labels", true)) 1 else 0
+        labels = labelLines > 0
         bgMode = j.optInt("bgMode", 0).coerceIn(0, 2)
         bgDim = j.optDouble("bgDim", 0.2).toFloat().coerceIn(0f, 0.85f)
         bgSolid = j.optInt("bgSolid", 0).coerceIn(0, solids.size - 1)
@@ -202,7 +204,7 @@ object Look {
         "לילה" to { reset(); bgMode = 2; bgGradient = 0; accent = 1; font = 1; save() },
         "אוקיינוס" to { reset(); bgMode = 2; bgGradient = 1; accent = 2; font = 3; corner = 28; save() },
         "שקיעה" to { reset(); bgMode = 2; bgGradient = 2; accent = 4; font = 2; cardStyle = 2; save() },
-        "מינימלי" to { reset(); cardStyle = 3; labels = false; showGreeting = false; showNow = false; shape = 1; font = 1; save() },
+        "מינימלי" to { reset(); cardStyle = 3; labels = false; labelLines = 0; showGreeting = false; showNow = false; shape = 1; font = 1; save() },
         "גדול וברור" to { reset(); textScale = 1.25f; iconSize = 64; cardAlpha = 0.85f; font = 3; save() },
     )
 

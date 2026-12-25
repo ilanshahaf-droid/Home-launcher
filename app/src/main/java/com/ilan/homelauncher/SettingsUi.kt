@@ -153,6 +153,7 @@ fun SettingsScreen() {
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 14.dp)) {
             when (cat) {
                 0 -> {
+                    SetupCard { cat = it }
                     // search inside the settings: type a setting's name, tap to jump to its screen
                     Spacer(Modifier.height(4.dp))
                     OutlinedTextField(setQuery, { setQuery = it }, singleLine = true,
@@ -495,6 +496,68 @@ fun SettingsScreen() {
     }
 }
 
+
+/** "כדי שהכול יעבוד": the four approvals the launcher needs, each with a direct link when missing.
+ *  Dismissible once everything is ✓; it comes back by itself if something is revoked. */
+@Composable
+private fun SetupCard(onGoCat: (Int) -> Unit) {
+    val c = LocalContext.current
+    val resumed = Ui.resumed   // recompute after returning from a system settings screen
+    val homeOk = remember(resumed) {
+        runCatching {
+            val i = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME)
+            c.packageManager.resolveActivity(i, android.content.pm.PackageManager.MATCH_DEFAULT_ONLY)
+                ?.activityInfo?.packageName == c.packageName
+        }.getOrDefault(false)
+    }
+    val notifOk = remember(resumed) { Badges.enabled(c) }
+    val a11yOk = remember(resumed) {
+        val flat = Settings.Secure.getString(c.contentResolver, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES) ?: ""
+        flat.split(':').any { it.contains(c.packageName) && it.contains("LockService") }
+    }
+    val codeOk = Cloud.hasCode
+    val allOk = homeOk && notifOk && a11yOk && codeOk
+    val prefs = remember { c.getSharedPreferences("ui", android.content.Context.MODE_PRIVATE) }
+    var hidden by remember { mutableStateOf(prefs.getBoolean("setupCardHidden", false)) }
+    if (allOk && hidden) return
+    Column(Modifier.fillMaxWidth().padding(vertical = 4.dp).clip(RoundedCornerShape(18.dp))
+        .background(Color(0x1FFFFFFF)).padding(14.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("כדי שהכול יעבוד", color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Bold,
+                modifier = Modifier.weight(1f))
+            if (allOk) Text("✕", color = Soft, fontSize = 16.sp,
+                modifier = Modifier.clip(RoundedCornerShape(10.dp))
+                    .semantics(mergeDescendants = true) { contentDescription = "סגירת הכרטיס" }
+                    .clickable { hidden = true; prefs.edit().putBoolean("setupCardHidden", true).apply() }
+                    .padding(horizontal = 10.dp, vertical = 4.dp))
+        }
+        Spacer(Modifier.height(6.dp))
+        @Composable
+        fun item(ok: Boolean, label: String, hint: String, act: () -> Unit) {
+            Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
+                .then(if (ok) Modifier else Modifier.clickable { act() })
+                .padding(horizontal = 6.dp, vertical = 7.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text(if (ok) "✓" else "○", color = if (ok) Color(0xFF4ADE80) else Color(0xFFF97316),
+                    fontSize = 17.sp, fontWeight = FontWeight.Bold, modifier = Modifier.width(28.dp))
+                Column(Modifier.weight(1f)) {
+                    Text(label, color = Color.White, fontSize = 15.sp)
+                    if (!ok) Text(hint, color = Soft, fontSize = 13.sp)
+                }
+                if (!ok) Text("‹", color = Soft, fontSize = 22.sp)
+            }
+        }
+        item(homeOk, "„הבית שלי” היא מסך הבית", "הקש לבחירת אפליקציית דף הבית") {
+            runCatching { c.startActivity(Intent(Settings.ACTION_HOME_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+                .onFailure { runCatching { c.startActivity(Intent(Settings.ACTION_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) } }
+        }
+        item(notifOk, "גישה להתראות (תגים)", "הקש לאישור גישה להתראות") { Badges.openSettings(c) }
+        item(a11yOk, "נגישות להקשה כפולה (כיבוי מסך)", "הקש להפעלת „הבית שלי” בנגישות") {
+            runCatching { c.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+        }
+        item(codeOk, "קוד גיבוי לענן", "הקש ליצירת קוד וגיבוי") { onGoCat(7) }
+    }
+}
+
 @Composable
 private fun RuleRow(i: Int, r: Rule) {
     fun set(n: Rule) = Store.updateRules(Store.rules.toMutableList().also { it[i] = n })
@@ -658,6 +721,7 @@ class SettingsEntry(val title: String, val keywords: String, val cat: Int)
 val SettingsIndex = listOf(
     // דף הבית ותצוגה (1)
     SettingsEntry("אפליקציית דף הבית", "מסך בית ברירת מחדל לאונצר", 1),
+    SettingsEntry("כדי שהכול יעבוד", "אישורים נגישות התראות מסך בית בדיקה", 1),
     SettingsEntry("שטח פנוי בדף", "ריווח שורות סמלים למטה", 1),
     SettingsEntry("פס הניווט התחתון", "ניווט לבן שחור כפתורים", 1),
     SettingsEntry("שורות בדף", "שורות גובה", 1),

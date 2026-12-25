@@ -12,8 +12,8 @@ android {
         applicationId = "com.ilan.homelauncher"
         minSdk = 26
         targetSdk = 36
-        versionCode = 51
-        versionName = "1.29.2"
+        versionCode = 53
+        versionName = "1.30.2"
     }
 
     // Fixed keystore so every CI build has the same signature (updates install over the old version)

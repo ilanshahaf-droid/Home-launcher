@@ -152,6 +152,16 @@ fun FolderDialog() {
                     Pill("איפוס לעיצוב הכללי", bg = Color(0x1FFFFFFF), modifier = Modifier.padding(top = 6.dp)) {
                         Store.setFolder(id, f.copy(bg = 0, alpha = -1f, labelSize = 0f, labelColor = 0))
                     }
+                    // one-time sort of the current order (not a persistent mode)
+                    Row(Modifier.padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Pill("מיון לפי שם", Modifier.weight(1f), bg = Color(0x1FFFFFFF)) {
+                            Store.setFolder(id, f.copy(apps = f.apps.sortedBy { Apps.tile(it)?.label?.lowercase() ?: "￿" }))
+                        }
+                        Pill("מיון לפי שימוש", Modifier.weight(1f), bg = Color(0x1FFFFFFF)) {
+                            Store.setFolder(id, f.copy(apps = f.apps.sortedWith(
+                                compareByDescending<String> { Usage.total(it) }.thenBy { Apps.tile(it)?.label?.lowercase() ?: "" })))
+                        }
+                    }
                     Row(Modifier.padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Pill("＋ הוספה / הסרה", Modifier.weight(1f), bg = Look.accentColor.copy(alpha = 0.55f)) {
                             Ui.pick = PickTarget.Into(key); close(); Ui.screen = Screen.DRAWER
@@ -162,7 +172,7 @@ fun FolderDialog() {
             }
 
             Spacer(Modifier.size(14.dp))
-            if (apps.isEmpty()) Text("התיקייה ריקה · ⋯ ← הוספה", color = Soft, fontSize = 14.sp,
+            if (apps.isEmpty()) Text("התיקייה ריקה – הקש ＋ הוספה למטה", color = Soft, fontSize = 14.sp,
                 modifier = Modifier.fillMaxWidth().padding(vertical = 24.dp), textAlign = TextAlign.Center)
             val cell: @Composable (String, Modifier) -> Unit = { k, m ->
                 Box(m.clip(RoundedCornerShape(16.dp)).dragSlot(Slot.F(key), k)
@@ -203,6 +213,10 @@ fun FolderDialog() {
                         repeat(Look.folderCols - row.size) { Spacer(Modifier.weight(1f)) }
                     }
                 }
+            }
+            // a visible way to add apps, without opening the tools first
+            Pill("＋ הוספה", Modifier.fillMaxWidth().padding(top = 12.dp), bg = Look.accentColor.copy(alpha = 0.55f)) {
+                Ui.pick = PickTarget.Into(key); close(); Ui.screen = Screen.DRAWER
             }
             // long press on an app: its regular menu; holding and moving drags it out of the folder
         }

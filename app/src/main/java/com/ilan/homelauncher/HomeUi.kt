@@ -169,6 +169,12 @@ fun HomeScreen(act: MainActivity) {
                     snapAnimationSpec = androidx.compose.animation.core.spring(dampingRatio = 1f, stiffness = 500f),
                     snapPositionalThreshold = 0.22f),
                 key = { it }) { i -> if (i < count) PageContent(act, mode, i) else AddPage(mode, ps) }
+            // the current page's name, when it has one (set in page edit)
+            Store.pagesOf(mode).getOrNull(ps.currentPage)?.name?.takeIf { it.isNotBlank() }?.let { pn ->
+                Text(pn, color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.SemiBold,
+                    style = LocalTextStyle.current.copy(shadow = textShadow),
+                    modifier = Modifier.align(Alignment.CenterHorizontally).padding(top = 2.dp))
+            }
             // the dots row is also the way into the home menu (tap), so it is reachable even when a page is full
             if (Look.showDots) Row(Modifier.fillMaxWidth().clickable(interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
                     indication = null) { if (!Ui.edit) Ui.homeMenu = true }
@@ -251,7 +257,7 @@ private fun PageContent(act: MainActivity, mode: Mode, i: Int) {
         val cardPad = if (Look.cardStyle == 3) 8f else 40f
         val gridPx = (viewH - widgetsPx - (cardPad + 6f) * dens).coerceAtLeast(0f)
         val slotDp = gridPx / rowsCount / dens                      // height one row may take
-        val labelH = if (Look.labels) 4f + 17f * Look.textScale else 0f
+        val labelH = when (Look.labelLines) { 2 -> 4f + 34f * Look.textScale; 1 -> 4f + 17f * Look.textScale; else -> 0f }
         val fm = Look.fillMode
         val cellW = (maxWidth.value - (if (Look.cardStyle == 3) 8f else 60f)) / Store.cols
         val fitIcon = (slotDp - labelH - 16f)                        // the biggest icon a row can hold
@@ -633,6 +639,21 @@ private fun EditToolbar(mode: Mode) {
         if (count > 1) Pill("🗑", bg = Color(0x55DC2626), desc = "מחיקת הדף") { askDelete = true }
         Spacer(Modifier.weight(1f))
         Pill("✓ סיום", bg = Look.accentColor) { Ui.edit = false }
+    }
+    // the page's name (shown above the dots); empty = no name
+    if ((ps?.currentPage ?: 0) < count) {
+        var pname by remember(mode, page) { mutableStateOf(Store.pagesOf(mode).getOrNull(page)?.name ?: "") }
+        androidx.compose.foundation.text.BasicTextField(value = pname,
+            onValueChange = { pname = it; Store.setPageName(mode, page, it) },
+            singleLine = true, cursorBrush = androidx.compose.ui.graphics.SolidColor(Look.accentColor),
+            textStyle = LocalTextStyle.current.copy(color = Color.White, fontSize = 15.sp),
+            decorationBox = { inner ->
+                Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(Color(0x1FFFFFFF))
+                    .padding(horizontal = 12.dp, vertical = 9.dp)) {
+                    if (pname.isEmpty()) Text("שם הדף (למשל: עבודה, משפחה) – לא חובה", color = Soft, fontSize = 14.sp)
+                    inner()
+                }
+            })
     }
     // adding to this page without leaving edit mode (proposal 16);
     // hidden on the extra "add a page" page, where there is no page to add to yet

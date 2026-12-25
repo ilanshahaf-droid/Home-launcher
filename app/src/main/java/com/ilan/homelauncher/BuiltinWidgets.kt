@@ -13,6 +13,7 @@ import android.os.Environment
 import android.os.StatFs
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -42,6 +43,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.contentDescription
@@ -232,16 +234,188 @@ private fun Meter(label: String, v: Float, text: String, modifier: Modifier, des
     }
 }
 
+/** "עודכן היום 18:20" / "עודכן אתמול 18:20" / "עודכן 12.12 18:20" */
+private fun noteUpdatedText(t: Long): String {
+    val cal = java.util.Calendar.getInstance(); val day = java.util.Calendar.getInstance().apply { timeInMillis = t }
+    val same = cal.get(java.util.Calendar.YEAR) == day.get(java.util.Calendar.YEAR) &&
+        cal.get(java.util.Calendar.DAY_OF_YEAR) == day.get(java.util.Calendar.DAY_OF_YEAR)
+    cal.add(java.util.Calendar.DAY_OF_YEAR, -1)
+    val yest = cal.get(java.util.Calendar.YEAR) == day.get(java.util.Calendar.YEAR) &&
+        cal.get(java.util.Calendar.DAY_OF_YEAR) == day.get(java.util.Calendar.DAY_OF_YEAR)
+    val hm = SimpleDateFormat("HH:mm", heb).format(Date(t))
+    return "עודכן " + when { same -> "היום $hm"; yest -> "אתמול $hm"
+        else -> SimpleDateFormat("d.M", heb).format(Date(t)) + " $hm" }
+}
+
+/** Note background palette (index 1..8 in NoteMeta.bg; 0 = like the cards) */
+private val noteBgs = listOf(
+    Color(0xFFFFF3B0), Color(0xFFD9F2D0), Color(0xFFD6ECFF), Color(0xFFFFDCE8),
+    Color(0xFFE9E2FF), Color(0xFFFFE3C2), Color(0xFF1E3A5F), Color(0xFF14532D))
+private val noteBgNames = listOf("צהוב", "ירוק בהיר", "תכלת", "ורוד", "סגול בהיר", "כתום בהיר", "כחול כהה", "ירוק כהה")
+private val noteSizes = listOf(13.sp, 15.sp, 18.sp, 21.sp)
+private val noteSizeNames = listOf("קטן", "רגיל", "גדול", "גדול מאוד")
+/** Note fonts: 0 = like the app, then the bundled Hebrew fonts (no downloads) */
+private fun noteFont(i: Int): FontFamily = when (i) {
+    1 -> Look.fonts[1].family   // היבו
+    2 -> Look.fonts[2].family   // רוביק
+    3 -> Look.fonts[4].family   // ורלה עגול
+    4 -> Look.fonts[7].family   // פרנק רוהל
+    else -> Look.fonts[Look.font.coerceIn(0, Look.fonts.lastIndex)].family
+}
+private val noteFontNames = listOf("כמו האפליקציה", "היבו", "רוביק", "ורלה עגול", "פרנק רוהל")
+
+/** Dark text on a light note background, white on a dark one */
+private fun noteInk(bg: Color): Color {
+    val lum = 0.299f * bg.red + 0.587f * bg.green + 0.114f * bg.blue
+    return if (lum > 0.6f) Color(0xFF1F2937) else Color.White
+}
+
+@Composable
+private fun NoteChip(label: String, sel: Boolean, font: FontFamily? = null, onPick: () -> Unit) {
+    Text(label, color = if (sel) Color.White else Soft, fontSize = 14.sp,
+        fontFamily = font, fontWeight = if (sel) FontWeight.Bold else FontWeight.Normal,
+        modifier = Modifier.clip(RoundedCornerShape(16.dp))
+            .background(if (sel) Look.accentColor else Color(0x22FFFFFF))
+            .clickable(onClick = onPick).padding(horizontal = 12.dp, vertical = 7.dp))
+}
+
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
 private fun NoteWidget(id: Int) {
     var t by remember(id) { mutableStateOf(Store.notes[id] ?: "") }
-    Column(Modifier.fillMaxSize()) {
-        Text("📝 פתק", color = Look.accentColor, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+    val meta = Store.noteMeta[id] ?: NoteMeta()
+    var rename by remember(id) { mutableStateOf(false) }
+    var styling by remember(id) { mutableStateOf(false) }
+    // Display mode by default: plain text, no blinking cursor, no focus (so returning
+    // home from another app never raises the keyboard). Tap the note to edit it.
+    var editing by remember(id) { mutableStateOf(false) }
+    val noteFocus = remember(id) { androidx.compose.ui.focus.FocusRequester() }
+    val focusManager = androidx.compose.ui.platform.LocalFocusManager.current
+    LaunchedEffect(editing) {
+        if (editing) { delay(120); runCatching { noteFocus.requestFocus() } }
+    }
+    // Leaving the launcher mid-edit (or mid-search) ends the edit: back home is clean.
+    LaunchedEffect(Ui.resumed) { editing = false }
+    // A restore can replace the text under us; follow it while not editing.
+    LaunchedEffect(Store.notes[id]) { if (!editing) t = Store.notes[id] ?: "" }
+    if (rename) {
+        var title by remember(id) { mutableStateOf(meta.title) }
+        androidx.compose.material3.AlertDialog(onDismissRequest = { rename = false }, containerColor = Color(0xFF172033),
+            title = { Text("שם הפתק") },
+            text = {
+                androidx.compose.material3.OutlinedTextField(title, { title = it }, singleLine = true,
+                    label = { Text("למשל: קניות, רעיונות…") }, modifier = Modifier.fillMaxWidth())
+            },
+            confirmButton = { androidx.compose.material3.TextButton(onClick = { Store.setNoteTitle(id, title); rename = false }) { Text("שמירה") } },
+            dismissButton = { androidx.compose.material3.TextButton(onClick = { rename = false }) { Text("ביטול") } })
+    }
+    if (styling) {
+        androidx.compose.material3.AlertDialog(onDismissRequest = { styling = false }, containerColor = Color(0xFF172033),
+            title = { Text("עיצוב הפתק") },
+            text = {
+                Column {
+                    Text("רקע", color = Soft, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                    Spacer(Modifier.height(6.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        // "like the cards": a glass circle with a slash look via the label under the row
+                        Box(Modifier.width(34.dp).height(34.dp).clip(androidx.compose.foundation.shape.CircleShape)
+                            .background(Glass)
+                            .then(if (meta.bg == 0) Modifier.clip(androidx.compose.foundation.shape.CircleShape) else Modifier)
+                            .clickable { Store.setNoteLook(id, bg = 0) }
+                            .semantics(mergeDescendants = true) { contentDescription = "רקע כמו הכרטיסים" },
+                            contentAlignment = Alignment.Center) {
+                            Text(if (meta.bg == 0) "✓" else "∅", color = Color.White, fontSize = 15.sp)
+                        }
+                        noteBgs.take(4).forEachIndexed { i, col ->
+                            Box(Modifier.width(34.dp).height(34.dp).clip(androidx.compose.foundation.shape.CircleShape)
+                                .background(col).clickable { Store.setNoteLook(id, bg = i + 1) }
+                                .semantics(mergeDescendants = true) { contentDescription = "רקע " + noteBgNames[i] },
+                                contentAlignment = Alignment.Center) {
+                                if (meta.bg == i + 1) Text("✓", color = noteInk(col), fontSize = 15.sp, fontWeight = FontWeight.Bold)
+                            }
+                        }
+                    }
+                    Spacer(Modifier.height(8.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        noteBgs.drop(4).forEachIndexed { i, col ->
+                            Box(Modifier.width(34.dp).height(34.dp).clip(androidx.compose.foundation.shape.CircleShape)
+                                .background(col).clickable { Store.setNoteLook(id, bg = i + 5) }
+                                .semantics(mergeDescendants = true) { contentDescription = "רקע " + noteBgNames[i + 4] },
+                                contentAlignment = Alignment.Center) {
+                                if (meta.bg == i + 5) Text("✓", color = noteInk(col), fontSize = 15.sp, fontWeight = FontWeight.Bold)
+                            }
+                        }
+                    }
+                    Text(if (meta.bg == 0) "הרקע: כמו הכרטיסים" else "הרקע: " + noteBgNames[meta.bg - 1],
+                        color = Soft, fontSize = 12.sp, modifier = Modifier.padding(top = 6.dp))
+                    Spacer(Modifier.height(14.dp))
+                    Text("גודל כתב", color = Soft, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                    Spacer(Modifier.height(6.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        noteSizeNames.forEachIndexed { i, n -> NoteChip(n, meta.size == i) { Store.setNoteLook(id, size = i) } }
+                    }
+                    Spacer(Modifier.height(14.dp))
+                    Text("סוג כתב", color = Soft, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                    Spacer(Modifier.height(6.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        noteFontNames.take(3).forEachIndexed { i, n -> NoteChip(n, meta.font == i, noteFont(i)) { Store.setNoteLook(id, font = i) } }
+                    }
+                    Spacer(Modifier.height(8.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        noteFontNames.drop(3).forEachIndexed { i, n -> NoteChip(n, meta.font == i + 3, noteFont(i + 3)) { Store.setNoteLook(id, font = i + 3) } }
+                    }
+                }
+            },
+            confirmButton = { androidx.compose.material3.TextButton(onClick = { styling = false }) { Text("סיום ✓") } })
+    }
+    val bg = if (meta.bg in 1..8) noteBgs[meta.bg - 1] else null
+    val ink = bg?.let { noteInk(it) } ?: Color.White
+    val softInk = bg?.let { noteInk(it).copy(alpha = 0.65f) } ?: Soft
+    val titleInk = bg?.let { noteInk(it) } ?: Look.accentColor
+    Column(Modifier.fillMaxSize()
+        .then(if (bg != null) Modifier.clip(RoundedCornerShape(14.dp)).background(bg).padding(horizontal = 12.dp, vertical = 8.dp) else Modifier)) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            // long-press the title (or tap the pencil) to name the note
+            Text("📝 " + meta.title.takeIf { it.isNotBlank() }.orEmpty().ifEmpty { "פתק" }, color = titleInk, fontSize = 13.sp,
+                fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f, fill = false)
+                    .combinedClickable(onClick = {}, onLongClick = { rename = true })
+                    .padding(vertical = 2.dp))
+            if (meta.updated > 0L)
+                Text("  ·  " + noteUpdatedText(meta.updated), color = softInk, fontSize = 12.sp, maxLines = 1)
+            Spacer(Modifier.weight(1f))
+            if (editing) Text("סיום ✓", color = titleInk, fontSize = 14.sp, fontWeight = FontWeight.Bold,
+                modifier = Modifier.clip(RoundedCornerShape(10.dp))
+                    .clickable { editing = false; focusManager.clearFocus() }
+                    .semantics(mergeDescendants = true) { contentDescription = "סיום עריכת הפתק" }
+                    .padding(horizontal = 10.dp, vertical = 4.dp))
+            Text("🎨", fontSize = 15.sp,
+                modifier = Modifier.clip(RoundedCornerShape(10.dp)).clickable { styling = true }
+                    .semantics(mergeDescendants = true) { contentDescription = "עיצוב הפתק" }
+                    .padding(horizontal = 8.dp, vertical = 4.dp))
+            Text("✎", color = softInk, fontSize = 15.sp,
+                modifier = Modifier.clip(RoundedCornerShape(10.dp)).clickable { rename = true }
+                    .semantics(mergeDescendants = true) { contentDescription = "שם הפתק" }
+                    .padding(horizontal = 10.dp, vertical = 4.dp))
+        }
         Box(Modifier.fillMaxSize().padding(top = 4.dp)) {
-            if (t.isEmpty()) Text("הקש כדי לכתוב…", color = Soft, fontSize = 15.sp)
-            BasicTextField(value = t, onValueChange = { t = it; Store.setNote(id, it) },
-                textStyle = LocalTextStyle.current.copy(color = Color.White, fontSize = 15.sp),
-                cursorBrush = SolidColor(Look.accentColor), modifier = Modifier.fillMaxSize())
+            if (editing) {
+                if (t.isEmpty()) Text("הקש כדי לכתוב…", color = softInk, fontSize = noteSizes[meta.size])
+                BasicTextField(value = t, onValueChange = { t = it; Store.setNote(id, it) },
+                    textStyle = LocalTextStyle.current.copy(color = ink, fontSize = noteSizes[meta.size],
+                        fontFamily = noteFont(meta.font), lineHeight = noteSizes[meta.size] * 1.35f),
+                    cursorBrush = SolidColor(if (bg != null) ink else Look.accentColor),
+                    modifier = Modifier.fillMaxSize().focusRequester(noteFocus))
+            } else {
+                // plain text, no cursor; tapping enters edit mode
+                Text(t.ifEmpty { "הקש כדי לכתוב…" },
+                    color = if (t.isEmpty()) softInk else ink,
+                    fontSize = noteSizes[meta.size], fontFamily = noteFont(meta.font),
+                    lineHeight = noteSizes[meta.size] * 1.35f, overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.fillMaxSize()
+                        .semantics(mergeDescendants = true) { contentDescription = "פתק, הקש לעריכה" }
+                        .clickable { editing = true })
+            }
         }
     }
 }

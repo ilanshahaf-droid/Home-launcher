@@ -112,7 +112,8 @@ fun DesignScreen() {
             Chips(listOf("3", "4", "5", "6"), Store.cols - 3) { Store.cols = it + 3; Store.save() }
             Text("שורות בדף", color = Color.White, fontSize = 14.sp, modifier = Modifier.padding(top = 6.dp))
             Chips(listOf("אוטומטי", "4", "5", "6", "7"), if (Store.rows == 0) 0 else Store.rows - 3) { Store.rows = if (it == 0) 0 else it + 3; Store.save() }
-            Toggle("שמות מתחת לסמלים", Look.labels) { ch { Look.labels = it } }
+            Text("שמות מתחת לסמלים", color = Color.White, fontSize = 14.sp, modifier = Modifier.padding(top = 6.dp))
+            Chips(listOf("בלי שמות", "שורה אחת", "שתי שורות"), Look.labelLines) { ch { Look.labelLines = it; Look.labels = it > 0 } }
             Toggle("נקודת עדכון על האפליקציות שלי", Look.showBadges) { ch { Look.showBadges = it } }
 
             SectionTitle("רקע")
@@ -263,7 +264,7 @@ private fun Preview() {
                 .background(Glass).padding(horizontal = 6.dp, vertical = 8.dp),
                 horizontalArrangement = Arrangement.SpaceEvenly) {
                 rowKeys.forEach {
-                    AppIcon(it, size = (Look.iconSize * 0.62f).dp, label = Look.labels, interactive = false, a11y = false)
+                    AppIcon(it, size = (Look.iconSize * 0.62f).dp, label = Look.labelLines > 0, interactive = false, a11y = false)
                 }
             }
             if (Look.showDots) Row(Modifier.fillMaxWidth().padding(top = 8.dp),

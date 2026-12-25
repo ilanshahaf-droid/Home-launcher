@@ -151,6 +151,9 @@ object Usage {
         p.edit().putString("h", j.toString()).apply()
     }
 
+    /** Total opens recorded for a key (folder sort by use) */
+    fun total(key: String): Int = hours[key]?.sum() ?: 0
+
     fun suggestions(n: Int): List<String> {
         val h = Calendar.getInstance().get(Calendar.HOUR_OF_DAY)
         return hours.entries.map { (k, a) ->
@@ -286,6 +289,9 @@ object Cloud {
         p.edit().putString("code", c).apply()
         return c
     }
+    /** True when a backup code already exists on this phone (without creating one) */
+    val hasCode: Boolean get() = ::p.isInitialized && !p.getString("code", null).isNullOrBlank()
+
     fun setCode(c: String) {
         // Store in the canonical displayed form (XXXX-XXXX-XXXX-XXXX) so the
         // server row name and the encryption key never depend on how the
