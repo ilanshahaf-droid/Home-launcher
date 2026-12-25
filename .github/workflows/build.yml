@@ -29,7 +29,10 @@ jobs:
         run: |
           VC=$(grep -oP 'versionCode\s*=\s*\K[0-9]+' app/build.gradle.kts | head -1)
           cp app/build/outputs/apk/release/app-release.apk "app-v${VC}.apk"
+          # the same file under a fixed name, for a download link that never changes
+          cp app/build/outputs/apk/release/app-release.apk home-launcher.apk
           echo "file=app-v${VC}.apk" >> "$GITHUB_OUTPUT"
+          echo "vc=${VC}" >> "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@v4
         with:
           name: home-launcher-apk
@@ -40,5 +43,5 @@ jobs:
         run: |
           gh release delete latest --cleanup-tag -y || true
           sleep 5
-          gh release create latest "${{ steps.asset.outputs.file }}" --target "${{ github.sha }}" --title "latest" --notes "Latest build: ${{ github.sha }}"
+          gh release create latest "${{ steps.asset.outputs.file }}" home-launcher.apk --target "${{ github.sha }}" --title "latest v${{ steps.asset.outputs.vc }}" --notes "Latest build: ${{ github.sha }}"
           gh release edit latest --draft=false || true
