@@ -299,7 +299,7 @@ fun SettingsScreen() {
                     ToggleRow("שתי אצבעות למטה – התראות", checked = Look.gTwoDown) { set { Look.gTwoDown = it } }
                     ToggleRow("צביטה – תפריט ההוספה וההגדרות", checked = Look.gPinch) { set { Look.gPinch = it } }
                     ToggleRow("החלקה למעלה על סמל עם התראה – הצגת ההתראה", checked = Look.notifPreview) { set { Look.notifPreview = it; if (!it) Notifs.last.clear() } }
-                    ToggleRow("אפליקציות מוצעות במגירה (לפי השעה)", checked = Look.suggest) { set { Look.suggest = it } }
+                    ToggleRow("שורת \"נפתחו לאחרונה\" במגירה", checked = Look.suggest) { set { Look.suggest = it } }
                 }
             }
 

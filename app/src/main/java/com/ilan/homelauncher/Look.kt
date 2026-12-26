@@ -66,7 +66,7 @@ object Look {
     var gTwoDown by mutableStateOf(false)        // two fingers down = notifications
     var gPinch by mutableStateOf(true)           // pinch in = home menu
     var notifPreview by mutableStateOf(true)     // swipe up on an icon with a badge = its latest notification
-    var suggest by mutableStateOf(true)          // suggested apps in the drawer
+    var suggest by mutableStateOf(true)          // "recently opened" row in the drawer
     var cloudAuto by mutableStateOf(true)        // automatic cloud backup   // home/work + next meeting line under the clock
     var dockIconSize by mutableStateOf(0)       // 0 = like the page icons
     var shape by mutableStateOf(0)

@@ -96,7 +96,7 @@ fun DrawerScreen() {
         .sortedByDescending { it.second }.map { it.first }
     val calc = if (pick == null) Smart.calc(q) else null
     val sets = if (pick == null) Smart.settingsFor(ql) else emptyList()
-    val suggested = if (ql.isEmpty() && pick == null && Look.suggest) remember(Ui.resumed) { Usage.suggestions(Store.cols + 1) } else emptyList()
+    val suggested = if (ql.isEmpty() && pick == null && Look.suggest) remember(Ui.resumed) { Usage.recentApps(Store.cols + 1) } else emptyList()
     val focusReq = remember { androidx.compose.ui.focus.FocusRequester() }
     // only a fresh bump (tap on the search row / two-finger swipe) raises the keyboard;
     // re-entering the drawer by swiping up must not replay an old bump
@@ -197,7 +197,7 @@ fun DrawerScreen() {
                 }
             }
             if (suggested.isNotEmpty()) {
-                header("מוצעות לך עכשיו")
+                header("נפתחו לאחרונה")
                 items(suggested, key = { "g$it" }) { k -> AppIcon(k, size = 50.dp, onClick = { chosen(k) }, modifier = Modifier.dragSlot(Slot.W, k)) }
             }
             if (ql.isNotEmpty() && pick == null) {

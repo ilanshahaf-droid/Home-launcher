@@ -133,12 +133,17 @@ object Shortcuts {
 object Usage {
     private lateinit var p: android.content.SharedPreferences
     private val hours = HashMap<String, IntArray>()
+    private val recent = ArrayList<String>()       // last opened first
 
     fun init(c: Context) {
         p = c.getSharedPreferences("usage", Context.MODE_PRIVATE)
         runCatching {
             val j = JSONObject(p.getString("h", "{}") ?: "{}")
             j.keys().forEach { k -> val a = j.getJSONArray(k); hours[k] = IntArray(24) { a.optInt(it) } }
+        }
+        runCatching {
+            val r = org.json.JSONArray(p.getString("r", "[]") ?: "[]")
+            for (i in 0 until r.length()) recent += r.getString(i)
         }
     }
 
@@ -148,11 +153,17 @@ object Usage {
         val a = hours.getOrPut(key) { IntArray(24) }
         a[h] = (a[h] + 1).coerceAtMost(500)
         val j = JSONObject(); hours.forEach { (k, v) -> j.put(k, org.json.JSONArray(v.toList())) }
-        p.edit().putString("h", j.toString()).apply()
+        recent.remove(key); recent.add(0, key)
+        while (recent.size > 30) recent.removeAt(recent.lastIndex)
+        p.edit().putString("h", j.toString()).putString("r", org.json.JSONArray(recent).toString()).apply()
     }
 
     /** Total opens recorded for a key (folder sort by use) */
     fun total(key: String): Int = hours[key]?.sum() ?: 0
+
+    /** The apps opened most recently (newest first), still installed and not hidden */
+    fun recentApps(n: Int): List<String> =
+        recent.filter { Apps.tile(it) != null && Apps.tile(it)?.pkg !in Store.hidden }.take(n)
 
     fun suggestions(n: Int): List<String> {
         val h = Calendar.getInstance().get(Calendar.HOUR_OF_DAY)
